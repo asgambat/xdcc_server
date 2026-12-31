@@ -400,12 +400,6 @@ tasks:
       - cmd: echo "Release binaries built in {{.BIN_DIR}}/"
         silent: true
 
-  release:tag:
-    desc: 'Tag and push a release (usage: task release:tag -- 0.0.2)'
-    cmds:
-      - git tag v{{.CLI_ARGS}}
-      - git push origin v{{.CLI_ARGS}}
-
   # ============================================================
   # Version management
   # ============================================================
@@ -417,7 +411,7 @@ tasks:
         silent: true
 
   version:bump:
-    desc: 'Bump version, commit, and tag (usage: task version:bump -- 0.0.11)'
+    desc: 'Bump version, commit, tag and push (usage: task version:bump -- 0.0.11)'
     cmds:
       - bash scripts/version_bump.sh "{{.CLI_ARGS}}"
     preconditions:

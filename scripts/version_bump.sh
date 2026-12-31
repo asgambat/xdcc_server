@@ -35,9 +35,10 @@ echo "Bumped $OLD -> $NEW"
 git add .version "$OPENAPI_FILE"
 if git commit -m "chore: bump to $NEW"; then
   git tag -f "v$NEW"
+  git push origin HEAD
+  git push origin "v$NEW"
   echo ""
-  echo "Committed and tagged v$NEW"
-  echo "Run 'git push origin --tags' to publish."
+  echo "Committed, tagged and pushed v$NEW"
 else
   echo ""
   echo "Nothing to commit (version may already be $NEW)"
