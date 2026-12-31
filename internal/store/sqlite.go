@@ -354,9 +354,9 @@ func (s *SQLiteStore) GetAutoJoinChannels(ctx context.Context) ([]ChannelRecord,
 
 func (s *SQLiteStore) EnqueueDownload(ctx context.Context, d DownloadRecord) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO downloads (pack_message, bot, server_address, channel, filename, file_size, status, retry_count, priority, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, ?, datetime('now'))`,
-		d.PackMessage, d.Bot, d.ServerAddress, d.Channel, d.Filename, d.FileSize, d.Priority,
+		`INSERT INTO downloads (pack_message, bot, server_address, channel, fallback_channel, filename, file_size, status, retry_count, priority, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, datetime('now'))`,
+		d.PackMessage, d.Bot, d.ServerAddress, d.Channel, d.FallbackChannel, d.Filename, d.FileSize, d.Priority,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("enqueueing download: %w", err)
@@ -368,7 +368,7 @@ func (s *SQLiteStore) GetDownload(ctx context.Context, id int64) (*DownloadRecor
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 		        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-		        created_at, started_at, completed_at
+		        created_at, started_at, completed_at, fallback_channel
 		 FROM downloads WHERE id = ?`, id,
 	)
 	return scanDownload(row)
@@ -378,7 +378,7 @@ func (s *SQLiteStore) GetQueue(ctx context.Context) ([]DownloadRecord, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 		        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-		        created_at, started_at, completed_at
+		        created_at, started_at, completed_at, fallback_channel
 		 FROM downloads WHERE status IN ('queued', 'downloading', 'paused')
 		 ORDER BY priority ASC, created_at ASC`,
 	)
@@ -393,7 +393,7 @@ func (s *SQLiteStore) GetQueueByChannel(ctx context.Context, channel string) ([]
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 		        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-		        created_at, started_at, completed_at
+		        created_at, started_at, completed_at, fallback_channel
 		 FROM downloads WHERE channel = ? AND status IN ('queued', 'downloading', 'paused')
 		 ORDER BY priority ASC, created_at ASC`, channel,
 	)
@@ -408,7 +408,7 @@ func (s *SQLiteStore) GetActiveDownloads(ctx context.Context) ([]DownloadRecord,
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 		        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-		        created_at, started_at, completed_at
+		        created_at, started_at, completed_at, fallback_channel
 		 FROM downloads WHERE status = 'downloading'
 		 ORDER BY priority ASC, created_at ASC`,
 	)
@@ -423,7 +423,7 @@ func (s *SQLiteStore) GetPendingByChannel(ctx context.Context, channel string) (
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 		        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-		        created_at, started_at, completed_at
+		        created_at, started_at, completed_at, fallback_channel
 		 FROM downloads WHERE channel = ? AND status = 'queued'
 		 ORDER BY priority ASC, created_at ASC`, channel,
 	)
@@ -614,6 +614,41 @@ func (s *SQLiteStore) UpdateDownloadMetadata(ctx context.Context, id int64, file
 	return err
 }
 
+func (s *SQLiteStore) UpdateDownloadChannel(ctx context.Context, id int64, channel string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE downloads SET channel=? WHERE id=?`, channel, id)
+	return err
+}
+
+func (s *SQLiteStore) GetBotChannel(ctx context.Context, serverAddress, bot string) (string, error) {
+	var ch string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT channel FROM bot_channels WHERE server_address = ? AND bot = ?`,
+		serverAddress, strings.ToLower(bot),
+	).Scan(&ch)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return ch, err
+}
+
+func (s *SQLiteStore) SetBotChannel(ctx context.Context, serverAddress, bot, channel string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO bot_channels (server_address, bot, channel, updated_at)
+		 VALUES (?, ?, ?, datetime('now'))
+		 ON CONFLICT(server_address, bot) DO UPDATE SET channel=excluded.channel, updated_at=datetime('now')`,
+		serverAddress, strings.ToLower(bot), channel,
+	)
+	return err
+}
+
+func (s *SQLiteStore) DeleteBotChannel(ctx context.Context, serverAddress, bot string) error {
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM bot_channels WHERE server_address = ? AND bot = ?`,
+		serverAddress, strings.ToLower(bot),
+	)
+	return err
+}
+
 func (s *SQLiteStore) GetTotalDownloadedBytes(ctx context.Context) (int64, error) {
 	var total sql.NullInt64
 	err := s.db.QueryRowContext(ctx,
@@ -683,7 +718,7 @@ func (s *SQLiteStore) GetDownloadHistory(ctx context.Context, page, pageSize int
 	//nolint:gosec // whereSQL is built from trusted internal constants only (not user input), safe
 	querySQL := `SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 	        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-	        created_at, started_at, completed_at
+	        created_at, started_at, completed_at, fallback_channel
 	 FROM downloads WHERE ` + whereSQL + `
 	 ORDER BY completed_at DESC, created_at DESC
 	 LIMIT ? OFFSET ?`
@@ -735,7 +770,7 @@ func (s *SQLiteStore) FindDuplicateDownload(ctx context.Context, bot, serverAddr
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 		        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-		        created_at, started_at, completed_at
+		        created_at, started_at, completed_at, fallback_channel
 		 FROM downloads
 		 WHERE bot = ? AND server_address = ? AND (pack_message = ? OR pack_message = ?)
 		 ORDER BY created_at DESC LIMIT 1`,
@@ -808,7 +843,7 @@ func (s *SQLiteStore) GetDownloadByBotMessage(ctx context.Context, bot, packMess
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, pack_message, bot, server_address, channel, filename, file_size,
 		        status, progress_bytes, speed_bps, avg_speed_bps, error_message, retry_count, priority,
-		        created_at, started_at, completed_at
+		        created_at, started_at, completed_at, fallback_channel
 		 FROM downloads WHERE bot = ? AND pack_message = ?
 		 ORDER BY created_at DESC LIMIT 1`,
 		bot, packMessage,
@@ -1241,7 +1276,7 @@ func scanDownload(row interface{ Scan(...any) error }) (*DownloadRecord, error) 
 	var startedAt, completedAt, createdAt nullTime
 	err := row.Scan(&d.ID, &d.PackMessage, &d.Bot, &d.ServerAddress, &d.Channel,
 		&d.Filename, &d.FileSize, &d.Status, &d.ProgressBytes, &d.SpeedBPS,
-		&d.AvgSpeedBPS, &d.ErrorMessage, &d.RetryCount, &d.Priority, &createdAt, &startedAt, &completedAt)
+		&d.AvgSpeedBPS, &d.ErrorMessage, &d.RetryCount, &d.Priority, &createdAt, &startedAt, &completedAt, &d.FallbackChannel)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -1285,7 +1320,7 @@ func (s *SQLiteStore) scanDownloadFromRows(rows *sql.Rows) (*DownloadRecord, err
 	var startedAt, completedAt, createdAt nullTime
 	if err := rows.Scan(&d.ID, &d.PackMessage, &d.Bot, &d.ServerAddress, &d.Channel,
 		&d.Filename, &d.FileSize, &d.Status, &d.ProgressBytes, &d.SpeedBPS,
-		&d.AvgSpeedBPS, &d.ErrorMessage, &d.RetryCount, &d.Priority, &createdAt, &startedAt, &completedAt); err != nil {
+		&d.AvgSpeedBPS, &d.ErrorMessage, &d.RetryCount, &d.Priority, &createdAt, &startedAt, &completedAt, &d.FallbackChannel); err != nil {
 		// Defensive: if progress_bytes contains a string (corrupted data from old bug),
 		// skip this row instead of failing the entire history query.
 		if s.log != nil {

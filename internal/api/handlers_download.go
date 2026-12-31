@@ -67,13 +67,14 @@ func (a *API) handleListDownloads(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) handleEnqueueDownload(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		PackMessage   string `json:"pack_message"`
-		Bot           string `json:"bot"`
-		ServerAddress string `json:"server_address"`
-		Channel       string `json:"channel"`
-		Filename      string `json:"filename"`
-		FileSize      int64  `json:"file_size"`
-		Priority      int    `json:"priority,omitempty"`
+		PackMessage     string `json:"pack_message"`
+		Bot             string `json:"bot"`
+		ServerAddress   string `json:"server_address"`
+		Channel         string `json:"channel"`
+		FallbackChannel string `json:"fallback_channel"`
+		Filename        string `json:"filename"`
+		FileSize        int64  `json:"file_size"`
+		Priority        int    `json:"priority,omitempty"`
 	}
 	defer r.Body.Close()
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -106,12 +107,13 @@ func (a *API) handleEnqueueDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rec := store.DownloadRecord{
-		PackMessage:   body.PackMessage,
-		Bot:           body.Bot,
-		ServerAddress: body.ServerAddress,
-		Channel:       body.Channel,
-		Filename:      safeFilename,
-		FileSize:      body.FileSize,
+		PackMessage:     body.PackMessage,
+		Bot:             body.Bot,
+		ServerAddress:   body.ServerAddress,
+		Channel:         body.Channel,
+		FallbackChannel: body.FallbackChannel,
+		Filename:        safeFilename,
+		FileSize:        body.FileSize,
 	}
 	if body.Priority > 0 {
 		rec.Priority = body.Priority

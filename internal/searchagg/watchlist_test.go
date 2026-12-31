@@ -89,6 +89,18 @@ func (m *mockDownloadStore) UpdateDownloadMetadata(ctx context.Context, id int64
 	return nil
 }
 
+func (m *mockDownloadStore) UpdateDownloadChannel(ctx context.Context, id int64, channel string) error {
+	return nil
+}
+func (m *mockDownloadStore) GetBotChannel(ctx context.Context, serverAddress, bot string) (string, error) {
+	return "", nil
+}
+func (m *mockDownloadStore) SetBotChannel(ctx context.Context, serverAddress, bot, channel string) error {
+	return nil
+}
+func (m *mockDownloadStore) DeleteBotChannel(ctx context.Context, serverAddress, bot string) error {
+	return nil
+}
 func (m *mockDownloadStore) UpdateChannelAvgSpeed(ctx context.Context, serverAddress, channelName string, lastSpeedBPS float64) error {
 	return nil
 }
@@ -440,6 +452,18 @@ func (m *trackedWatchlistStore) IncrementDownloadRetry(ctx context.Context, id i
 	return nil
 }
 func (m *trackedWatchlistStore) UpdateDownloadMetadata(ctx context.Context, id int64, filename string, fileSize int64) error {
+	return nil
+}
+func (m *trackedWatchlistStore) UpdateDownloadChannel(ctx context.Context, id int64, channel string) error {
+	return nil
+}
+func (m *trackedWatchlistStore) GetBotChannel(ctx context.Context, serverAddress, bot string) (string, error) {
+	return "", nil
+}
+func (m *trackedWatchlistStore) SetBotChannel(ctx context.Context, serverAddress, bot, channel string) error {
+	return nil
+}
+func (m *trackedWatchlistStore) DeleteBotChannel(ctx context.Context, serverAddress, bot string) error {
 	return nil
 }
 func (m *trackedWatchlistStore) UpdateChannelAvgSpeed(ctx context.Context, serverAddress, channelName string, lastSpeedBPS float64) error {

@@ -21,6 +21,7 @@ func TestCacheGetSet(t *testing.T) {
 	got := c.get(context.Background(), "query1", "provider1")
 	if got == nil {
 		t.Fatal("expected non-nil cache entry")
+		return
 	}
 	if len(got.Packs) != 1 {
 		t.Errorf("expected 1 pack, got %d", len(got.Packs))
@@ -73,6 +74,7 @@ func TestCacheGetFresh(t *testing.T) {
 	fresh := c.getFresh(context.Background(), "q1")
 	if fresh == nil {
 		t.Fatal("expected fresh entries for q1")
+		return
 	}
 	if len(fresh) != 2 {
 		t.Errorf("expected 2 fresh entries for q1, got %d", len(fresh))
@@ -81,6 +83,7 @@ func TestCacheGetFresh(t *testing.T) {
 	freshQ2 := c.getFresh(context.Background(), "q2")
 	if freshQ2 == nil {
 		t.Fatal("expected fresh entries for q2")
+		return
 	}
 	if len(freshQ2) != 1 {
 		t.Errorf("expected 1 fresh entry for q2, got %d", len(freshQ2))
@@ -268,6 +271,7 @@ func TestGetStale(t *testing.T) {
 	stale := c.getStale(context.Background(), "q1")
 	if stale == nil {
 		t.Fatal("expected stale entries for q1")
+		return
 	}
 	if len(stale) != 2 {
 		t.Errorf("expected 2 stale entries for q1, got %d", len(stale))
@@ -301,6 +305,7 @@ func TestCacheSet_Overwrites(t *testing.T) {
 	entry := c.get(context.Background(), "q", "p")
 	if entry == nil {
 		t.Fatal("expected entry")
+		return
 	}
 	if entry.Packs[0].GetFilename() != "new.mkv" {
 		t.Errorf("expected 'new.mkv' after overwrite, got %s", entry.Packs[0].GetFilename())

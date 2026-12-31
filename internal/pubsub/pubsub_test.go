@@ -13,6 +13,7 @@ func TestNew(t *testing.T) {
 	h := New[string](10)
 	if h == nil {
 		t.Fatal("expected non-nil hub")
+		return
 	}
 	if h.bufSize != 10 {
 		t.Errorf("expected bufSize 10, got %d", h.bufSize)
@@ -29,6 +30,7 @@ func TestNew_ZeroBuffer(t *testing.T) {
 	h := New[int](0)
 	if h == nil {
 		t.Fatal("expected non-nil hub")
+		return
 	}
 	if h.bufSize != 0 {
 		t.Errorf("expected bufSize 0, got %d", h.bufSize)
@@ -40,6 +42,7 @@ func TestSubscribe(t *testing.T) {
 	ch := h.Subscribe()
 	if ch == nil {
 		t.Fatal("expected non-nil channel")
+		return
 	}
 	if cap(ch) != 5 {
 		t.Errorf("expected channel cap 5, got %d", cap(ch))

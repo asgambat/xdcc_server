@@ -17,6 +17,7 @@ func TestNewLogBroadcaster(t *testing.T) {
 	b := NewLogBroadcaster(h)
 	if b == nil {
 		t.Fatal("expected non-nil broadcaster")
+		return
 	}
 	if b.hub != h {
 		t.Error("expected hub to be set")

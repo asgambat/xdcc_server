@@ -756,7 +756,10 @@
           </div>
         {/if}
       </div>
-      <button class="btn btn-sm btn-primary" onclick={() => { presetName = query.trim(); showSavePresetModal = true; }}>{$t('search.savePreset')}</button>
+      <button class="btn btn-sm btn-primary" onclick={() => { presetName = query.trim(); showSavePresetModal = true; }}>
+        <span class="save-preset-full">{$t('search.savePreset')}</span>
+        <span class="save-preset-short">{$t('search.savePresetShort')}</span>
+      </button>
     </div>
     {#if results.packs?.length > 0}
       <!-- Client-side filter bar — always visible when results exist, even if all filtered out -->
@@ -1115,6 +1118,13 @@
   }
   .toggle-text {
     font-weight: 500;
+  }
+
+  /* --- Save as preset button label on small screens --- */
+  .save-preset-short { display: none; }
+  @media (max-width: 640px) {
+    .save-preset-full { display: none; }
+    .save-preset-short { display: inline; }
   }
 
   /* --- Page size selector --- */

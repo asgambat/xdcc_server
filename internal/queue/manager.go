@@ -20,15 +20,14 @@ import (
 // slotKey builds the compound key used in channelSlots to enforce
 // one-active-download-per-(server,channel) pair.
 //
-// When the channel is empty (to be discovered via WHOIS), the bot name is
-// used as a discriminator so that different bots on the same server can
-// download in parallel even before their channels are known.
+// A record is dispatched with an unknown channel only after discovery found
+// no channel and no fallback. In that case the bot acts as discriminator
+// (one active download per bot), so different bots on the same server can
+// still download in parallel.
 func slotKey(serverAddr, channel, bot string) string {
 	normCh := xdccirc.NormalizeChannel(channel)
 	if normCh == "" {
-		// Channel unknown — use bot name as discriminator so different bots
-		// on the same server don't all serialize on "serverAddr|".
-		return fmt.Sprintf("%s|~whois|%s", serverAddr, bot)
+		return fmt.Sprintf("%s|nochan|%s", serverAddr, strings.ToLower(bot))
 	}
 	return fmt.Sprintf("%s|%s", serverAddr, normCh)
 }
@@ -59,6 +58,13 @@ type Manager struct {
 	dispatchMu sync.Mutex
 	// activeJobs tracks currently running downloads: download ID → cancel function
 	activeJobs map[int64]context.CancelFunc
+	// discovering tracks in-flight WHOIS channel discoveries: download ID → cancel
+	// function. Discoveries do not consume a channel slot or globalCount.
+	discovering map[int64]context.CancelFunc
+	// discoveredEmpty marks queued downloads whose discovery found no channel
+	// and no fallback, so they are dispatched with the "nochan|bot" key
+	// instead of retrying discovery on every dispatch tick.
+	discoveredEmpty map[int64]struct{}
 	// channelSlots tracks which (server, channel) pairs currently have an active
 	// or reserved dispatch slot.
 	// Key format: "serverAddress|normalizedChannel" so different channels on the
@@ -79,6 +85,10 @@ type Manager struct {
 
 	// Track active download goroutines for clean shutdown
 	downloadWg sync.WaitGroup
+	// Track discovery goroutines for clean shutdown
+	discoveryWg sync.WaitGroup
+	// discoverySlots bounds the number of concurrent channel discoveries.
+	discoverySlots chan struct{}
 
 	// Disk monitor for available space checks
 	diskMon       *diskmon.Monitor
@@ -104,21 +114,32 @@ type IRCManagerInterface interface {
 	DownloadPack(ctx context.Context, pack *entities.XDCCPack, channel string, progressFn func(bytesReceived, totalBytes int64, speedBPS float64)) (string, error)
 }
 
+// channelDiscoverer is implemented by IRC managers that can resolve a bot's
+// channel with a WHOIS-only query (no JOIN, no XDCC). Optional: when the
+// attached IRCManager does not implement it, downloads without a channel are
+// dispatched directly using the "nochan|bot" slot key.
+type channelDiscoverer interface {
+	DiscoverChannel(ctx context.Context, serverAddr, bot string) (string, error)
+}
+
 // New creates a new Manager.
 // ircMgr is optional - if nil, downloads will use temporary IRC connections.
 func New(st store.DownloadStore, cfg *config.Config, logger *logging.Logger) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	qm := &Manager{
-		store:        st,
-		cfg:          cfg,
-		log:          logger,
-		activeJobs:   make(map[int64]context.CancelFunc),
-		channelSlots: make(map[string]int64),
-		subscriber:   pubsub.New[Event](512),
-		ctx:          ctx,
-		cancel:       cancel,
-		done:         make(chan struct{}),
-		startupReady: make(chan struct{}),
+		store:           st,
+		cfg:             cfg,
+		log:             logger,
+		activeJobs:      make(map[int64]context.CancelFunc),
+		discovering:     make(map[int64]context.CancelFunc),
+		discoveredEmpty: make(map[int64]struct{}),
+		discoverySlots:  make(chan struct{}, 4),
+		channelSlots:    make(map[string]int64),
+		subscriber:      pubsub.New[Event](512),
+		ctx:             ctx,
+		cancel:          cancel,
+		done:            make(chan struct{}),
+		startupReady:    make(chan struct{}),
 	}
 
 	// Initialize disk monitor if threshold > 0
@@ -236,6 +257,18 @@ func (qm *Manager) Stop() {
 			qm.log.Infof("shutdown: saving progress for download %d: %d/%d bytes", id, d.ProgressBytes, d.FileSize)
 		}
 		_ = qm.cancelDownloadWithCtx(shutdownCtx, id, "server shutting down")
+	}
+
+	// Wait for discovery goroutines (cancelled via qm.cancel) to exit.
+	discoveriesDone := make(chan struct{})
+	go func() {
+		qm.discoveryWg.Wait()
+		close(discoveriesDone)
+	}()
+	select {
+	case <-discoveriesDone:
+	case <-time.After(5 * time.Second):
+		qm.log.Warnf("channel discoveries did not stop within 5s")
 	}
 
 	// Wait for all download workers to complete with timeout
@@ -378,11 +411,16 @@ func (qm *Manager) CancelDownload(id int64, reason string) error {
 func (qm *Manager) cancelDownloadWithCtx(ctx context.Context, id int64, reason string) error {
 	qm.mu.Lock()
 	cancelFn, active := qm.removeActiveJobLocked(id)
+	discCancel, discovering := qm.removeDiscoveryLocked(id)
 	qm.mu.Unlock()
 
 	if active {
 		cancelFn()
 		qm.log.Infof("cancelled active download %d: %s", id, reason)
+	}
+	if discovering {
+		discCancel()
+		qm.log.Infof("cancelled channel discovery for download %d: %s", id, reason)
 	}
 
 	// Update store with the provided context
@@ -406,10 +444,14 @@ func (qm *Manager) cancelDownloadWithCtx(ctx context.Context, id int64, reason s
 func (qm *Manager) PauseDownload(id int64) error {
 	qm.mu.Lock()
 	cancelFn, active := qm.removeActiveJobLocked(id)
+	discCancel, discovering := qm.removeDiscoveryLocked(id)
 	qm.mu.Unlock()
 
 	if active {
 		cancelFn()
+	}
+	if discovering {
+		discCancel()
 	}
 
 	err := qm.store.MarkDownloadPaused(qm.ctx, id)
@@ -444,10 +486,14 @@ func (qm *Manager) ResumeDownload(id int64) error {
 func (qm *Manager) RemoveDownload(id int64) error {
 	qm.mu.Lock()
 	cancelFn, active := qm.removeActiveJobLocked(id)
+	discCancel, discovering := qm.removeDiscoveryLocked(id)
 	qm.mu.Unlock()
 
 	if active {
 		cancelFn()
+	}
+	if discovering {
+		discCancel()
 	}
 
 	err := qm.store.DeleteDownload(qm.ctx, id)
@@ -460,7 +506,7 @@ func (qm *Manager) RemoveDownload(id int64) error {
 		DownloadID: id,
 	})
 
-	if active {
+	if active || discovering {
 		qm.tryDispatch()
 	}
 
@@ -577,17 +623,50 @@ func (qm *Manager) tryDispatch() {
 
 	qm.mu.RLock()
 	activeCount := qm.globalCount
+	ircMgr := qm.ircMgr
 	qm.mu.RUnlock()
-
-	if activeCount >= maxParallel {
-		return // At global limit
-	}
 
 	// Get all queued downloads, ordered by priority then creation time
 	queue, err := qm.store.GetQueue(qm.ctx)
 	if err != nil {
 		qm.log.Warnf("failed to get queue: %v", err)
 		return
+	}
+
+	// Resolve channels for queued downloads that do not have one yet. This
+	// runs even when the global download limit is reached: discovery is
+	// lightweight and does not consume a download slot.
+	discoverer, hasDiscovery := ircMgr.(channelDiscoverer)
+	if hasDiscovery {
+		for i := range queue {
+			d := &queue[i]
+			if d.Status != store.DownloadStatusQueued || d.Channel != "" {
+				continue
+			}
+			qm.mu.RLock()
+			_, inDisc := qm.discovering[d.ID]
+			_, triedEmpty := qm.discoveredEmpty[d.ID]
+			qm.mu.RUnlock()
+			if inDisc || triedEmpty {
+				continue
+			}
+			// Fast path: use the cached bot→channel association if valid.
+			if cached, err := qm.store.GetBotChannel(qm.ctx, d.ServerAddress, d.Bot); err == nil && cached != "" && !qm.channelBlacklisted(cached) {
+				ch := xdccirc.NormalizeChannel(cached)
+				if err := qm.store.UpdateDownloadChannel(qm.ctx, d.ID, ch); err != nil {
+					qm.log.Warnf("dispatch: persisting cached channel for download %d failed: %v", d.ID, err)
+					continue
+				}
+				qm.log.Infof("dispatch: channel [%s] from cache for download %d (bot=%s)", ch, d.ID, d.Bot)
+				d.Channel = ch
+				continue
+			}
+			qm.startDiscovery(*d, discoverer)
+		}
+	}
+
+	if activeCount >= maxParallel {
+		return // At global limit
 	}
 
 	for _, d := range queue {
@@ -600,6 +679,19 @@ func (qm *Manager) tryDispatch() {
 		}
 		if activeCount >= maxParallel {
 			break
+		}
+
+		// Without discovery support, unknown channels fall through to the
+		// "nochan|bot" key. With discovery, wait until the channel is known
+		// unless discovery already found none.
+		if d.Channel == "" && hasDiscovery {
+			qm.mu.RLock()
+			_, inDisc := qm.discovering[d.ID]
+			_, triedEmpty := qm.discoveredEmpty[d.ID]
+			qm.mu.RUnlock()
+			if inDisc || !triedEmpty {
+				continue
+			}
 		}
 
 		// Build compound slot key (server, channel) so downloads on different
@@ -650,6 +742,85 @@ func (qm *Manager) tryDispatch() {
 			continue
 		}
 	}
+}
+
+// channelBlacklisted reports whether the channel is in the configured
+// blacklist (if any).
+func (qm *Manager) channelBlacklisted(channel string) bool {
+	if qm.cfg == nil {
+		return false
+	}
+	return qm.cfg.IsChannelBlacklisted(xdccirc.NormalizeChannel(channel))
+}
+
+// startDiscovery launches an asynchronous WHOIS-only discovery for a queued
+// download with an unknown channel. It acquires a bounded discovery slot and
+// returns immediately. On completion it persists the channel (and the
+// bot→channel cache), or marks the record as having no channel, then calls
+// tryDispatch so the download can start as soon as its slot is free.
+func (qm *Manager) startDiscovery(d store.DownloadRecord, discoverer channelDiscoverer) {
+	select {
+	case qm.discoverySlots <- struct{}{}:
+	default:
+		return // discovery limit reached; a later tick will retry
+	}
+
+	ctx, cancel := context.WithCancel(qm.ctx)
+	qm.mu.Lock()
+	qm.discovering[d.ID] = cancel
+	qm.mu.Unlock()
+
+	qm.discoveryWg.Add(1)
+	go func() {
+		defer qm.discoveryWg.Done()
+		defer func() { <-qm.discoverySlots }()
+		defer cancel()
+
+		ch, err := discoverer.DiscoverChannel(ctx, d.ServerAddress, d.Bot)
+		if err != nil && ctx.Err() == nil {
+			qm.log.Warnf("channel discovery failed for download %d (bot=%s server=%s): %v",
+				d.ID, d.Bot, d.ServerAddress, err)
+		}
+		ch = xdccirc.NormalizeChannel(ch)
+		usedFallback := false
+		if ch == "" && d.FallbackChannel != "" && !qm.channelBlacklisted(d.FallbackChannel) {
+			ch = xdccirc.NormalizeChannel(d.FallbackChannel)
+			usedFallback = true
+		}
+
+		cancelled := ctx.Err() != nil
+		qm.mu.Lock()
+		delete(qm.discovering, d.ID)
+		if !cancelled {
+			if ch == "" {
+				qm.discoveredEmpty[d.ID] = struct{}{}
+			} else {
+				delete(qm.discoveredEmpty, d.ID)
+			}
+		}
+		qm.mu.Unlock()
+		if cancelled {
+			return
+		}
+
+		if ch != "" {
+			storeCtx, cancelStore := qm.storeCtxForCallbacks()
+			if err := qm.store.UpdateDownloadChannel(storeCtx, d.ID, ch); err != nil {
+				qm.log.Warnf("channel discovery: persisting channel for download %d failed: %v", d.ID, err)
+			}
+			if !usedFallback {
+				if err := qm.store.SetBotChannel(storeCtx, d.ServerAddress, d.Bot, ch); err != nil {
+					qm.log.Warnf("channel discovery: caching channel for bot %s failed: %v", d.Bot, err)
+				}
+			}
+			cancelStore()
+			qm.log.Infof("channel discovery: download %d bot=%s → channel [%s] (fallback=%v)", d.ID, d.Bot, ch, usedFallback)
+		} else {
+			qm.log.Infof("channel discovery: no channel for download %d bot=%s — dispatching with nochan key", d.ID, d.Bot)
+		}
+
+		qm.tryDispatch()
+	}()
 }
 
 // startDownload begins a download in a new goroutine.
@@ -870,6 +1041,14 @@ func (qm *Manager) startDownload(d store.DownloadRecord, sk string) error {
 					qm.log.Warnf("mark download %d as failed in DB: %v", d.ID, err)
 				}
 
+				// Invalidate the cached bot→channel association: a failure may
+				// mean the bot moved to a different channel.
+				if d.Channel != "" {
+					if err := qm.store.DeleteBotChannel(storeCtx, d.ServerAddress, d.Bot); err != nil {
+						qm.log.Warnf("invalidating cached channel for bot %s failed: %v", d.Bot, err)
+					}
+				}
+
 				qm.log.Errorf("download %d FAILED — bot=%s server=%s channel=%q file=%q error=%s",
 					d.ID, d.Bot, d.ServerAddress, d.Channel, d.Filename, errStr)
 
@@ -1016,6 +1195,7 @@ func (qm *Manager) storeCtxForCallbacks() (context.Context, context.CancelFunc) 
 // removeActiveJobLocked removes an active job and its reserved slot atomically.
 // qm.mu must be held by the caller.
 func (qm *Manager) removeActiveJobLocked(downloadID int64) (context.CancelFunc, bool) {
+	delete(qm.discoveredEmpty, downloadID)
 	cancelFn, active := qm.activeJobs[downloadID]
 	if !active {
 		return nil, false
@@ -1033,6 +1213,18 @@ func (qm *Manager) removeActiveJobLocked(downloadID int64) (context.CancelFunc, 
 		}
 	}
 
+	return cancelFn, true
+}
+
+// removeDiscoveryLocked cancels and removes an in-flight channel discovery.
+// qm.mu must be held by the caller.
+func (qm *Manager) removeDiscoveryLocked(downloadID int64) (context.CancelFunc, bool) {
+	delete(qm.discoveredEmpty, downloadID)
+	cancelFn, ok := qm.discovering[downloadID]
+	if !ok {
+		return nil, false
+	}
+	delete(qm.discovering, downloadID)
 	return cancelFn, true
 }
 

@@ -44,6 +44,7 @@ func TestEngineByName_VerboseFlag(t *testing.T) {
 	e := EngineByName("xdcc-eu", true)
 	if e == nil {
 		t.Fatal("expected non-nil engine")
+		return
 	}
 	xdcc, ok := e.(*XdccEuEngine)
 	if !ok {

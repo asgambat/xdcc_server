@@ -102,6 +102,7 @@ func TestGetServer_Found(t *testing.T) {
 	}
 	if srv == nil {
 		t.Fatal("expected non-nil server")
+		return
 	}
 	if srv.Address != "irc.example.com" {
 		t.Errorf("expected address irc.example.com, got %s", srv.Address)
@@ -191,6 +192,7 @@ func TestGetChannelsByServerAndName(t *testing.T) {
 	}
 	if ch == nil {
 		t.Fatal("expected channel, got nil")
+		return
 	}
 	if ch.ID != chID {
 		t.Errorf("expected id %d, got %d", chID, ch.ID)
@@ -678,6 +680,7 @@ func TestSetAndGetSearchCache(t *testing.T) {
 	}
 	if got == nil {
 		t.Fatal("expected cache entry, got nil")
+		return
 	}
 	if got.PayloadJSON != entry.PayloadJSON {
 		t.Errorf("expected payload %s, got %s", entry.PayloadJSON, got.PayloadJSON)
@@ -859,6 +862,7 @@ func TestAddAndGetSearchPreset(t *testing.T) {
 	}
 	if got == nil {
 		t.Fatal("expected preset, got nil")
+		return
 	}
 	if got.Name != "Anime Weekly" {
 		t.Errorf("expected name 'Anime Weekly', got %s", got.Name)
@@ -962,6 +966,7 @@ func TestAddAndGetWatchlist(t *testing.T) {
 	}
 	if got == nil {
 		t.Fatal("expected watchlist, got nil")
+		return
 	}
 	if got.Name != "My Watchlist" {
 		t.Errorf("expected name 'My Watchlist', got %s", got.Name)
@@ -1176,6 +1181,7 @@ func TestExportData_Empty(t *testing.T) {
 	}
 	if exp == nil {
 		t.Fatal("expected non-nil export data")
+		return
 	}
 	if len(exp.Servers) != 0 {
 		t.Errorf("expected empty servers, got %d", len(exp.Servers))
@@ -1244,6 +1250,7 @@ func TestGetDownloadByBotMessage(t *testing.T) {
 	}
 	if d == nil {
 		t.Fatal("expected download, got nil")
+		return
 	}
 	if d.ID != id {
 		t.Errorf("expected id %d, got %d", id, d.ID)
@@ -1698,6 +1705,7 @@ func TestFindDuplicateDownload_Found(t *testing.T) {
 	}
 	if dup == nil {
 		t.Fatal("expected to find duplicate, got nil")
+		return
 	}
 	if dup.Bot != "DupBot" {
 		t.Errorf("expected bot DupBot, got %s", dup.Bot)

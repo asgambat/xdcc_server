@@ -21,6 +21,7 @@ func TestNew(t *testing.T) {
 	b := New(h, logger)
 	if b == nil {
 		t.Fatal("expected non-nil bridge")
+		return
 	}
 	if b.sseHub != h {
 		t.Error("expected hub to be set")

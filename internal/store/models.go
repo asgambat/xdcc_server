@@ -69,6 +69,8 @@ type DownloadRecord struct {
 	StartedAt     *time.Time `json:"started_at,omitempty"`
 	CompletedAt   *time.Time `json:"completed_at,omitempty"`
 	Priority      int        `json:"priority"` // lower = higher priority (used only for queue ordering)
+	// FallbackChannel is the channel to use when WHOIS discovery finds none.
+	FallbackChannel string `json:"fallback_channel,omitempty"`
 }
 
 // ---------------------------------------------------------------------------

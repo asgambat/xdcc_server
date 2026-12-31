@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 type mockStore struct {
 	mu           sync.Mutex
 	downloads    map[int64]*store.DownloadRecord
+	botChannels  map[string]string
 	nextID       int64
 	getQueueFn   func() ([]store.DownloadRecord, error)
 	markStartErr error
@@ -29,8 +31,9 @@ type mockStore struct {
 
 func newMockStore() *mockStore {
 	return &mockStore{
-		downloads: make(map[int64]*store.DownloadRecord),
-		nextID:    1,
+		downloads:   make(map[int64]*store.DownloadRecord),
+		botChannels: make(map[string]string),
+		nextID:      1,
 	}
 }
 
@@ -320,6 +323,35 @@ func (m *mockStore) UpdateDownloadMetadata(ctx context.Context, id int64, filena
 	return nil
 }
 
+func (m *mockStore) UpdateDownloadChannel(ctx context.Context, id int64, channel string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.downloads[id]; ok {
+		d.Channel = channel
+	}
+	return nil
+}
+
+func (m *mockStore) GetBotChannel(ctx context.Context, serverAddress, bot string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.botChannels[serverAddress+"|"+strings.ToLower(bot)], nil
+}
+
+func (m *mockStore) SetBotChannel(ctx context.Context, serverAddress, bot, channel string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.botChannels[serverAddress+"|"+strings.ToLower(bot)] = channel
+	return nil
+}
+
+func (m *mockStore) DeleteBotChannel(ctx context.Context, serverAddress, bot string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.botChannels, serverAddress+"|"+strings.ToLower(bot))
+	return nil
+}
+
 func (m *mockStore) UpdateChannelAvgSpeed(ctx context.Context, serverAddress, channelName string, lastSpeedBPS float64) error {
 	return nil
 }
@@ -444,6 +476,7 @@ func TestEnqueue_Success(t *testing.T) {
 	d, _ := ms.GetDownload(context.Background(), id)
 	if d == nil {
 		t.Fatal("expected download in store")
+		return
 	}
 	// Since no other downloads are active on this channel and we're under global limit,
 	// the download should start immediately (status: downloading)
@@ -470,6 +503,7 @@ func TestEnqueue_OptionalChannel(t *testing.T) {
 	d, _ := ms.GetDownload(context.Background(), id)
 	if d == nil {
 		t.Fatal("expected download in store")
+		return
 	}
 	if d.Channel != "" {
 		t.Errorf("expected empty channel, got %q", d.Channel)
@@ -508,6 +542,7 @@ func TestEnqueue_DuplicateDetection(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected duplicate error")
+		return
 	}
 	if !contains(err.Error(), "duplicate") {
 		t.Errorf("expected error mentioning 'duplicate', got: %v", err)
@@ -541,6 +576,7 @@ func TestEnqueue_WhenClosingRejected(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected enqueue to fail while manager is closing")
+		return
 	}
 	if !contains(err.Error(), "shutting down") {
 		t.Fatalf("expected shutdown error, got: %v", err)
@@ -982,6 +1018,7 @@ func TestTryDispatch_WhenClosingSkipsDispatch(t *testing.T) {
 	d, _ := ms.GetDownload(context.Background(), id)
 	if d == nil {
 		t.Fatal("expected queued download to remain in store")
+		return
 	}
 	if d.Status != store.DownloadStatusQueued {
 		t.Fatalf("expected queued status while closing, got %s", d.Status)
@@ -1024,6 +1061,7 @@ func TestTryDispatch_ReservationRollbackOnStartFailure(t *testing.T) {
 	d, _ := ms.GetDownload(context.Background(), id)
 	if d == nil {
 		t.Fatal("expected download to still exist in store")
+		return
 	}
 	if d.Status != store.DownloadStatusQueued {
 		t.Fatalf("expected queued status after failed start, got %s", d.Status)
@@ -1105,6 +1143,7 @@ func TestHandleFallback_SuggestOnly(t *testing.T) {
 	d, _ := ms.GetDownload(context.Background(), id)
 	if d == nil {
 		t.Fatal("expected download to exist")
+		return
 	}
 	if d.Status != store.DownloadStatusFailed {
 		t.Errorf("expected status 'failed', got %s", d.Status)
@@ -1130,6 +1169,7 @@ func TestHandleFallback_AutoRetryBest_RequeuesFailedDownload(t *testing.T) {
 	d, _ := ms.GetDownload(context.Background(), id)
 	if d == nil {
 		t.Fatal("expected download to exist")
+		return
 	}
 
 	qm.handleFallback(*d, workerResult{Error: fmt.Errorf("connection reset")})
@@ -1298,8 +1338,8 @@ func TestSlotKey(t *testing.T) {
 		{"irc.test.com", "#xdcc", "TestBot", "irc.test.com|#xdcc"},
 		{"irc.test.com", "#XDCC", "TestBot", "irc.test.com|#xdcc"},
 		{"irc.test.com", "no-hash", "Bot", "irc.test.com|#no-hash"},
-		{"irc.test.com", "", "TestBot", "irc.test.com|~whois|TestBot"},
-		{"irc.test.com", "", "OtherBot", "irc.test.com|~whois|OtherBot"},
+		{"irc.test.com", "", "TestBot", "irc.test.com|nochan|testbot"},
+		{"irc.test.com", "", "OtherBot", "irc.test.com|nochan|otherbot"},
 		{"server2.com", "#chan", "BotX", "server2.com|#chan"},
 	}
 	for _, tt := range tests {

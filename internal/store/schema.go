@@ -15,7 +15,7 @@ import (
 // Schema version management
 // ---------------------------------------------------------------------------
 
-const currentSchemaVersion = 10
+const currentSchemaVersion = 11
 
 // migration represents a single schema migration step.
 type migration struct {
@@ -80,6 +80,20 @@ CREATE INDEX IF NOT EXISTS idx_downloads_lower_filename ON downloads(LOWER(filen
 		version:     10,
 		description: "Add avg_speed_bps column to downloads for historical average speed calculation",
 		up:          `ALTER TABLE downloads ADD COLUMN avg_speed_bps REAL NOT NULL DEFAULT 0;`,
+	},
+	{
+		version:     11,
+		description: "Add fallback_channel to downloads and bot_channels cache table for WHOIS channel discovery",
+		up: `
+ALTER TABLE downloads ADD COLUMN fallback_channel TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS bot_channels (
+    server_address TEXT NOT NULL,
+    bot TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (server_address, bot)
+);
+`,
 	},
 }
 

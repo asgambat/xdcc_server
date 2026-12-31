@@ -18,6 +18,7 @@ func TestNew(t *testing.T) {
 	c := New("http://localhost:8080")
 	if c == nil {
 		t.Fatal("expected non-nil client")
+		return
 	}
 	if c.baseURL != "http://localhost:8080" {
 		t.Errorf("expected baseURL, got %q", c.baseURL)

@@ -70,6 +70,7 @@ func TestNewStdoutOnly(t *testing.T) {
 	l := New(LevelInfo, "", 0)
 	if l == nil {
 		t.Fatal("expected non-nil logger")
+		return
 	}
 	// No file → close should be no-op
 	if err := l.Close(); err != nil {
@@ -85,6 +86,7 @@ func TestNewWithFile(t *testing.T) {
 
 	if l == nil {
 		t.Fatal("expected non-nil logger")
+		return
 	}
 	// Log something and verify file exists
 	l.Info("hello")

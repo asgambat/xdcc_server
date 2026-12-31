@@ -34,6 +34,11 @@ func (c *Client) registerHandlers() {
 		// advance to the next pack before this handler finishes, so all references
 		// within the handler must use this snapshot to avoid mis-attributing events.
 		pack := c.currentPack()
+		// Ignore WHOIS replies for other bots sharing the same connection
+		// (e.g. concurrent channel discovery).
+		if len(e.Params) >= 2 && !strings.EqualFold(e.Params[1], pack.Bot) {
+			return
+		}
 		ps := c.ps.Load()
 		flags := ps.snapshotDecisionFlags()
 		c.infof("WHOIS response completed for %s", pack.Bot)
@@ -125,6 +130,11 @@ func (c *Client) registerHandlers() {
 		}
 		// Capture current pack once at handler entry (fix 2.19).
 		pack := c.currentPack()
+		// Ignore WHOIS replies for other bots sharing the same connection
+		// (e.g. concurrent channel discovery).
+		if !strings.EqualFold(e.Params[1], pack.Bot) {
+			return
+		}
 		ps := c.ps.Load()
 		rawChannels := e.Params[len(e.Params)-1]
 		c.infof("WHOIS response: bot is in channels: %s", rawChannels)

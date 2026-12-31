@@ -48,7 +48,10 @@ type Manager struct {
 	opMu      sync.Mutex
 	serverOps map[int64]*sync.Mutex
 
-	conns      map[int64]*managedConnection
+	conns map[int64]*managedConnection
+	// whoisSem holds per-server semaphores limiting concurrent WHOIS queries
+	// used by DiscoverChannel. Guarded by mu.
+	whoisSem   map[string]chan struct{}
 	subscriber *pubsub.Hub[Event]
 
 	// chlog writes per-channel PRIVMSG/NOTICE traffic to disk when the

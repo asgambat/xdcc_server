@@ -10,14 +10,14 @@
 
   let loading = $state(true);
   let editingId = $state(null);
-  let form = $state({ name: '', query: '', interval_minutes: 60, providers: [], min_size: '', max_size: '', notify_enabled: true, auto_enqueue: false, enabled: true });
+  let form = $state({ name: '', query: '', interval_minutes: 600, providers: [], min_size: '', max_size: '', notify_enabled: true, auto_enqueue: false, enabled: true });
   let formCard = $state(null);
   let queryInput = $state(null);
   let formHighlight = $state(false);
 
   // ---- Sort state ----
-  let sortKey = $state('name');
-  let sortAsc = $state(true);
+  let sortKey = $state('new');
+  let sortAsc = $state(false);
 
   let sortedWatchlists = $derived.by(() => {
     const list = [...$watchlists];
@@ -223,7 +223,7 @@
   }
 
   function resetForm() {
-    form = { name: '', query: '', interval_minutes: 60, providers: [], min_size: '', max_size: '', notify_enabled: true, auto_enqueue: false, enabled: true };
+    form = { name: '', query: '', interval_minutes: 600, providers: [], min_size: '', max_size: '', notify_enabled: true, auto_enqueue: false, enabled: true };
     editingId = null;
   }
 
@@ -261,9 +261,17 @@
     } catch (e) { addToast(e.message, 'error'); }
   }
 
+  let deleteTarget = $state(null);
+
   async function remove(id) {
     try { await WatchlistsAPI.remove(id); addToast(get(t)('wl.removed'), 'info'); await load(); }
     catch (e) { addToast(e.message, 'error'); }
+  }
+
+  async function confirmDelete() {
+    const id = deleteTarget?.id;
+    deleteTarget = null;
+    if (id != null) await remove(id);
   }
 
   async function runWatchlist(id) {
@@ -367,6 +375,14 @@
   </div>
   <div class="flex gap-1 mt-1" style="justify-content:flex-end">
     <button class="btn btn-sm btn-primary" onclick={downloadAllResults}>{$t('wl.downloadAll', { n: filteredResults.length })}</button>
+  </div>
+</Modal>
+
+<Modal title={$t('wl.deleteTitle')} visible={deleteTarget !== null} on:close={() => deleteTarget = null}>
+  <p class="text-sm" style="margin:0; line-height:1.5;">{$t('wl.deleteConfirm', { name: deleteTarget?.name || '' })}</p>
+  <div class="modal-actions">
+    <button class="btn btn-ghost" onclick={() => deleteTarget = null}>{$t('common.cancel')}</button>
+    <button class="btn btn-danger" onclick={confirmDelete}>{$t('common.delete')}</button>
   </div>
 </Modal>
 
@@ -488,7 +504,7 @@
                       <button class="btn btn-sm btn-ghost" onclick={() => openResultsModal(w)} title={$t('wl.results')}>📋</button>
                     {/if}
                     <button class="btn btn-sm btn-ghost" onclick={() => startEdit(w)}>✏️</button>
-                    <button class="btn btn-sm btn-ghost" onclick={() => remove(w.id)}>🗑️</button>
+                    <button class="btn btn-sm btn-ghost" onclick={() => deleteTarget = w}>🗑️</button>
                   </div>
                 </td>{/if}
               </tr>

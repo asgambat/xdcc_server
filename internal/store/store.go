@@ -57,6 +57,12 @@ type DownloadStore interface {
 	SetDownloadPriority(ctx context.Context, id int64, priority int) error
 	IncrementDownloadRetry(ctx context.Context, id int64) error
 	UpdateDownloadMetadata(ctx context.Context, id int64, filename string, fileSize int64) error
+	// UpdateDownloadChannel persists the channel discovered via WHOIS.
+	UpdateDownloadChannel(ctx context.Context, id int64, channel string) error
+	// Bot channel cache: last known channel for (server, bot).
+	GetBotChannel(ctx context.Context, serverAddress, bot string) (string, error)
+	SetBotChannel(ctx context.Context, serverAddress, bot, channel string) error
+	DeleteBotChannel(ctx context.Context, serverAddress, bot string) error
 	BulkActionDownloads(ctx context.Context, ids []int64, action string) (map[int64]string, error)
 	FindDuplicateDownload(ctx context.Context, bot, serverAddress string, packNumber int) (*DownloadRecord, error)
 	GetDownloadByBotMessage(ctx context.Context, bot, packMessage string) (*DownloadRecord, error)

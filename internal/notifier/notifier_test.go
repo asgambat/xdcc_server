@@ -383,6 +383,7 @@ func TestNewManagerEmptyConfig(t *testing.T) {
 	mgr := NewManager(nil, "", logger)
 	if mgr == nil {
 		t.Fatal("NewManager returned nil")
+		return
 	}
 	if len(mgr.Notifiers()) != 0 {
 		t.Errorf("expected 0 notifiers, got %d", len(mgr.Notifiers()))
@@ -590,6 +591,7 @@ func TestNewWebhookNotifier_Valid(t *testing.T) {
 	w := NewWebhookNotifier(cfg)
 	if w == nil {
 		t.Fatal("expected non-nil WebhookNotifier")
+		return
 	}
 	if w.endpoint != "https://hooks.example.com/xdcc" {
 		t.Errorf("expected endpoint, got %q", w.endpoint)
@@ -632,6 +634,7 @@ func TestNewWebhookNotifier_NoToken(t *testing.T) {
 	w := NewWebhookNotifier(cfg)
 	if w == nil {
 		t.Fatal("expected non-nil WebhookNotifier even without token")
+		return
 	}
 	if w.token != "" {
 		t.Errorf("expected empty token, got %q", w.token)
@@ -652,6 +655,7 @@ func TestNewNtfyNotifier_Valid(t *testing.T) {
 	n := NewNtfyNotifier(cfg)
 	if n == nil {
 		t.Fatal("expected non-nil NtfyNotifier")
+		return
 	}
 	if n.endpoint != "https://ntfy.sh/mytopic" {
 		t.Errorf("expected endpoint, got %q", n.endpoint)
@@ -700,6 +704,7 @@ func TestNewPushoverNotifier_Valid(t *testing.T) {
 	p := NewPushoverNotifier(cfg)
 	if p == nil {
 		t.Fatal("expected non-nil PushoverNotifier")
+		return
 	}
 	if p.token != "abc123" {
 		t.Errorf("expected token, got %q", p.token)
@@ -756,6 +761,7 @@ func TestNewPushoverNotifier_DefaultEndpoint(t *testing.T) {
 	p := NewPushoverNotifier(cfg)
 	if p == nil {
 		t.Fatal("expected non-nil PushoverNotifier")
+		return
 	}
 	if p.endpoint != "https://api.pushover.net/1/messages.json" {
 		t.Errorf("expected default Pushover endpoint, got %q", p.endpoint)
@@ -772,6 +778,7 @@ func TestNewPushoverNotifier_CustomEndpoint(t *testing.T) {
 	p := NewPushoverNotifier(cfg)
 	if p == nil {
 		t.Fatal("expected non-nil PushoverNotifier")
+		return
 	}
 	if p.endpoint != "https://custom.pushover.example.com" {
 		t.Errorf("expected custom endpoint, got %q", p.endpoint)
@@ -794,6 +801,7 @@ func TestNewEmailNotifier_Valid(t *testing.T) {
 	e := NewEmailNotifier(cfg)
 	if e == nil {
 		t.Fatal("expected non-nil EmailNotifier")
+		return
 	}
 	if e.host != "smtp.example.com" {
 		t.Errorf("expected host, got %q", e.host)
@@ -872,6 +880,7 @@ func TestNewEmailNotifier_DefaultPort(t *testing.T) {
 	e := NewEmailNotifier(cfg)
 	if e == nil {
 		t.Fatal("expected non-nil EmailNotifier")
+		return
 	}
 	if e.port != 587 {
 		t.Errorf("expected default port 587, got %d", e.port)
@@ -889,6 +898,7 @@ func TestNewEmailNotifier_DefaultTLSMode(t *testing.T) {
 	e := NewEmailNotifier(cfg)
 	if e == nil {
 		t.Fatal("expected non-nil EmailNotifier")
+		return
 	}
 	if e.tlsMode != "starttls" {
 		t.Errorf("expected default tlsMode 'starttls', got %q", e.tlsMode)
@@ -905,6 +915,7 @@ func TestNewEmailNotifier_RecipientParsing(t *testing.T) {
 	e := NewEmailNotifier(cfg)
 	if e == nil {
 		t.Fatal("expected non-nil EmailNotifier")
+		return
 	}
 	if len(e.to) != 2 {
 		t.Errorf("expected 2 parsed recipients (blank trimmed), got %d: %v", len(e.to), e.to)
@@ -925,6 +936,7 @@ func TestNewEmailNotifier_WithUsername(t *testing.T) {
 	e := NewEmailNotifier(cfg)
 	if e == nil {
 		t.Fatal("expected non-nil EmailNotifier")
+		return
 	}
 	if e.username != "user" {
 		t.Errorf("expected username 'user', got %q", e.username)
@@ -976,6 +988,7 @@ func TestSmtpAuth_NonStartTLS(t *testing.T) {
 	auth := e.smtpAuth()
 	if auth == nil {
 		t.Fatal("expected non-nil auth for ssl mode")
+		return
 	}
 	// Should be allowAnyTLS, not smtp.PlainAuth
 	_, isAllowAny := auth.(*allowAnyTLS)

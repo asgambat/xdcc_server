@@ -19,6 +19,7 @@
   // Form fields
   let manualServerId = $state('');
   let manualChannel = $state('');
+  let manualFallbackChannel = $state('');
   let manualBotname = $state('');
   let manualPackNumber = $state('');
 
@@ -285,6 +286,7 @@
   async function openManualModal() {
     showManualModal = true;
     manualChannel = '';
+    manualFallbackChannel = '';
     manualBotname = '';
     manualPackNumber = '';
     manualServerId = '';
@@ -331,6 +333,7 @@
         bot:            manualBotname.trim(),
         server_address: server.address,
         channel:        manualChannel.trim(),
+        fallback_channel: manualFallbackChannel.trim(),
         filename:       '',
         file_size:      0,
       });
@@ -574,6 +577,12 @@
     <div class="form-group">
       <label class="form-label" for="manual-channel">{$t('common.channel')} <span style="color:var(--text-muted); font-weight:normal">({$t('common.optional')})</span></label>
       <input class="form-input" id="manual-channel" bind:value={manualChannel} placeholder={$t('dl.channelPlaceholder')} />
+    </div>
+
+    <!-- Fallback channel (optional) -->
+    <div class="form-group">
+      <label class="form-label" for="manual-fallback-channel">{$t('dl.fallbackLabel')} <span style="color:var(--text-muted); font-weight:normal">({$t('common.optional')})</span></label>
+      <input class="form-input" id="manual-fallback-channel" bind:value={manualFallbackChannel} placeholder={$t('dl.fallbackPlaceholder')} />
     </div>
 
     <!-- Bot name -->

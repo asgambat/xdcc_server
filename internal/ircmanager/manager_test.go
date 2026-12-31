@@ -268,6 +268,18 @@ func (m *mockStore) MarkDownloadStarted(ctx context.Context, id int64) error { r
 func (m *mockStore) MarkDownloadCompleted(ctx context.Context, id int64, filename string, fileSize int64) error {
 	return nil
 }
+func (m *mockStore) UpdateDownloadChannel(ctx context.Context, id int64, channel string) error {
+	return nil
+}
+func (m *mockStore) GetBotChannel(ctx context.Context, serverAddress, bot string) (string, error) {
+	return "", nil
+}
+func (m *mockStore) SetBotChannel(ctx context.Context, serverAddress, bot, channel string) error {
+	return nil
+}
+func (m *mockStore) DeleteBotChannel(ctx context.Context, serverAddress, bot string) error {
+	return nil
+}
 func (m *mockStore) UpdateDownloadMetadata(ctx context.Context, id int64, filename string, fileSize int64) error {
 	return nil
 }

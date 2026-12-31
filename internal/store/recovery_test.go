@@ -260,6 +260,7 @@ func TestRunCleanup_StopChannel(t *testing.T) {
 	}
 	if stopCh == nil {
 		t.Fatal("expected non-nil stop channel")
+		return
 	}
 	if doneCh == nil {
 		t.Fatal("expected non-nil done channel")

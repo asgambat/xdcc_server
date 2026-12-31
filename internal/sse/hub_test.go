@@ -13,6 +13,7 @@ func TestNewHubDefaultBuffer(t *testing.T) {
 	h := NewHub(0)
 	if h == nil {
 		t.Fatal("expected non-nil hub")
+		return
 	}
 	if h.bufferSize != 100 {
 		t.Errorf("expected default buffer size 100, got %d", h.bufferSize)

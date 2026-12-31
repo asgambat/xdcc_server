@@ -1146,6 +1146,7 @@ func TestLoad_NoFile(t *testing.T) {
 	}
 	if cfg == nil {
 		t.Fatal("expected non-nil config")
+		return
 	}
 	if cfg.IRC.Nickname != "xdcc-user" {
 		t.Errorf("expected default nickname, got %q", cfg.IRC.Nickname)
