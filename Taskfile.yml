@@ -181,6 +181,13 @@ tasks:
     cmds:
       - npx svelte-check --tsconfig ./jsconfig.json --fail-on-warnings
 
+  frontend:test:
+    desc: Run frontend tests (vitest)
+    dir: "{{.WEB_DIR}}"
+    deps: [frontend:deps]
+    cmds:
+      - npm test
+
   frontend:clean:
     desc: Clean frontend build artifacts
     cmds:
@@ -203,8 +210,10 @@ tasks:
 
   test:
     desc: Run all tests
+    deps: [frontend:deps]
     cmds:
       - "{{.GO_CMD}} test -p 2 ./..."
+      - task: frontend:test
 
   test:verbose:
     desc: Run all tests with verbose output

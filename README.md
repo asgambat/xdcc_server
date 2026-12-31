@@ -1701,6 +1701,16 @@ When you push a release tag (e.g., `v1.0.0`), the automated release pipeline exe
 - Frontend changes require `task frontend:build` before building the server
 - All binaries must remain CGO-free (`CGO_ENABLED=0`)
 
+### Git hooks
+
+The repository includes a pre-commit hook in `.githooks/pre-commit`. It runs `go fmt`, `go vet`, `golangci-lint` and `go test ./... -count=1` when Go files are staged, and `task frontend:test` when files under `web/` are staged.
+
+Enable it once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
 ### CI/CD
 
 ```sh

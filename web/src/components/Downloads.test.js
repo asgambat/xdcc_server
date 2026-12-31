@@ -252,6 +252,7 @@ describe('Downloads — Manual download modal', () => {
         bot: 'BotA',
         server_address: 'irc.rizon.net',
         channel: '',
+        fallback_channel: '',
         filename: '',
         file_size: 0,
       });
