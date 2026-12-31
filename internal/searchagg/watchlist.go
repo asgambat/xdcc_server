@@ -309,11 +309,12 @@ func (a *Aggregator) enqueueNewPacks(ctx context.Context, packs []*entities.XDCC
 		// Build a pack message
 		packMsg := fmt.Sprintf("xdcc send #%d", p.PackNumber)
 
-		// Determine channel from the server (use a default for now)
-		channel := "#xdcc"
-		if p.Server.Address != "" {
-			channel = "#xdcc" // Most XDCC channels are #xdcc
-		}
+		// Resolve the canonical channel for known bot families (TLT → #tlt@XDCC|Bots|Channel,
+		// WeC → #WeC@XDCC) using the same helper the CLI tools use. Unknown bots get an
+		// empty channel: the downloader discovers the real channel via WHOIS, and the queue
+		// slot key falls back to the bot name so different bots are not serialized on a fake
+		// "#xdcc" slot.
+		channel := entities.ResolveChannel(p.Bot)
 
 		// Create download record
 		d := store.DownloadRecord{

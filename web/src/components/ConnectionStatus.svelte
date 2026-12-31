@@ -1,14 +1,15 @@
 <script>
   import { sseStatus } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
 </script>
 
 {#if $sseStatus !== 'connected'}
   <div class="connection-status">
     <span class="connection-dot" class:connected={$sseStatus === 'connected'} class:disconnected={$sseStatus === 'disconnected'} class:reconnecting={$sseStatus === 'reconnecting'}></span>
     <span>
-      {#if $sseStatus === 'connected'}Connected
-      {:else if $sseStatus === 'reconnecting'}Reconnecting...
-      {:else}Disconnected{/if}
+      {#if $sseStatus === 'connected'}{$t('conn.connected')}
+      {:else if $sseStatus === 'reconnecting'}{$t('conn.reconnecting')}
+      {:else}{$t('conn.disconnected')}{/if}
     </span>
   </div>
 {/if}

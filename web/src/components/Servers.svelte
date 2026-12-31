@@ -4,6 +4,8 @@
   import { ServersAPI, sseClient } from '../lib/api.js';
   import { statusBadge, serverConnectionReason, channelJoinedReason } from '../lib/utils.js';
   import { addToast } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
   import Modal from './Modal.svelte';
 
   let newAddress = $state('irc.rizon.net');
@@ -142,7 +144,7 @@
   }
 
   async function connectNewServer() {
-    if (!newAddress.trim()) return addToast('Enter a server address', 'warning');
+    if (!newAddress.trim()) return addToast(get(t)('srv.enterAddress'), 'warning');
     connectingNew = true;
     try {
       const result = await ServersAPI.connect({ address: newAddress.trim(), port: newPort });
@@ -186,16 +188,16 @@
     connectingServers = new Set([...connectingServers].filter(x => x !== id));
     try {
       await ServersAPI.disconnect(id);
-      addToast('Server disconnected', 'info');
+      addToast(get(t)('dash.serverDisconnected'), 'info');
       await loadServers();
     } catch (e) { addToast(e.message, 'error'); }
   }
 
   async function removeServer(id, address) {
-    if (!window.confirm(`Remove server ${address}? This will disconnect (if connected) and delete it permanently.`)) return;
+    if (!window.confirm(get(t)('srv.removeConfirm', { addr: address }))) return;
     try {
       await ServersAPI.remove(id);
-      addToast(`Server ${address} removed`, 'info');
+      addToast(get(t)('srv.serverRemoved', { addr: address }), 'info');
       await loadServers();
     } catch (e) { addToast(e.message, 'error'); }
   }
@@ -214,7 +216,7 @@
   async function joinChannel(serverId) {
     const input = /** @type {HTMLInputElement | null} */ (document.getElementById(`channel-input-${serverId}`));
     let channelName = input?.value.trim();
-    if (!channelName) return addToast('Enter a channel name', 'warning');
+    if (!channelName) return addToast(get(t)('srv.enterChannel'), 'warning');
 
     // Normalize: channels are case-insensitive per RFC 1459, always lowercase
     channelName = channelName.toLowerCase();
@@ -224,7 +226,7 @@
 
     try {
       await ServersAPI.joinChannel(serverId, channelName);
-      addToast(`Joined ${channelName}`, 'success');
+      addToast(get(t)('srv.joinedToast', { channel: channelName }), 'success');
       input.value = '';
       await loadChannels(serverId);
     } catch (e) { addToast(e.message, 'error'); }
@@ -233,7 +235,7 @@
   async function leaveChannel(serverId, channel) {
     try {
       await ServersAPI.leaveChannel(serverId, channel);
-      addToast(`Left ${channel}`, 'info');
+      addToast(get(t)('srv.leftToast', { channel }), 'info');
       await loadChannels(serverId);
     } catch (e) { addToast(e.message, 'error'); }
   }
@@ -241,14 +243,14 @@
   async function toggleAutoJoin(serverId, channel, autoJoin) {
     try {
       await ServersAPI.setChannelAutoJoin(serverId, channel, autoJoin);
-      addToast(`${channel}: ${autoJoin ? 'Added to' : 'Removed from'} auto-join`, autoJoin ? 'success' : 'info');
+      addToast(autoJoin ? get(t)('srv.autoJoinOn', { channel }) : get(t)('srv.autoJoinOff', { channel }), autoJoin ? 'success' : 'info');
       await loadChannels(serverId);
     } catch (e) { addToast(e.message, 'error'); }
   }
 
   function openTopicModal(topic, channelName) {
-    topicModalTitle = `Topic: ${channelName}`;
-    topicModalContent = topic || 'No topic set';
+    topicModalTitle = get(t)('srv.topicModal', { channel: channelName });
+    topicModalContent = topic || get(t)('srv.noTopic');
     showTopicModal = true;
   }
 
@@ -277,13 +279,13 @@
   async function sendChannelMessage() {
     if (!messageModalServerId || !messageModalChannel) return;
     const text = messageText.trim();
-    if (!text) return addToast('Enter a message to send', 'warning');
-    if (text.length > 4000) return addToast('Message is too long (max 4000 characters)', 'warning');
+    if (!text) return addToast(get(t)('srv.enterMessage'), 'warning');
+    if (text.length > 4000) return addToast(get(t)('srv.messageTooLong'), 'warning');
 
     messageSending = true;
     try {
       await ServersAPI.sendMessage(messageModalServerId, messageModalChannel, text);
-      addToast(`Message sent to ${messageModalChannel}`, 'success');
+      addToast(get(t)('srv.messageSent', { channel: messageModalChannel }), 'success');
       closeMessageModal();
     } catch (e) {
       addToast(e.message, 'error');
@@ -304,53 +306,53 @@
 
 <!-- Connect to Server — always visible at the top -->
 <div class="card mb-3">
-  <div class="card-header"><span class="card-title">🔌 Connect to Server</span></div>
+  <div class="card-header"><span class="card-title">{$t('srv.connectCard')}</span></div>
   <div class="form-row">
     <div class="form-group" style="flex:2">
-      <label class="form-label" for="new-address">Server Address</label>
+      <label class="form-label" for="new-address">{$t('srv.address')}</label>
       <input class="form-input" id="new-address" bind:value={newAddress} placeholder="irc.rizon.net" />
     </div>
     <div class="form-group" style="flex:1">
-      <label class="form-label" for="new-port">Port</label>
+      <label class="form-label" for="new-port">{$t('srv.port')}</label>
       <input class="form-input" id="new-port" bind:value={newPort} placeholder="6667" type="number" />
     </div>
     <div class="form-group" style="display:flex;align-items:end">
       <button class="btn btn-primary" onclick={connectNewServer} disabled={connectingNew}>
-        {connectingNew ? 'Connecting...' : 'Connect'}
+        {connectingNew ? $t('srv.connecting') : $t('srv.connect')}
       </button>
     </div>
   </div>
 </div>
 
 <!-- Server list section -->
-<h3 class="section-title">🖥️ Server List</h3>
+<h3 class="section-title">{$t('srv.list')}</h3>
 
 <Modal title={topicModalTitle} visible={showTopicModal} on:close={() => showTopicModal = false}>
   <div style="white-space:pre-wrap;word-wrap:break-word;max-height:400px;overflow-y:auto">{topicModalContent}</div>
 </Modal>
 
-<Modal title={`Send message to ${messageModalChannel}`} visible={showMessageModal} on:close={closeMessageModal}>
+<Modal title={$t('srv.sendTo', { channel: messageModalChannel })} visible={showMessageModal} on:close={closeMessageModal}>
   <div class="form-group">
-    <label class="form-label" for="channel-message-input">Message</label>
+    <label class="form-label" for="channel-message-input">{$t('srv.message')}</label>
     <textarea
       id="channel-message-input"
       class="form-input"
       rows="4"
       maxlength="4000"
-      placeholder="Type your message here… (Enter to send, Shift+Enter for newline)"
+      placeholder={$t('srv.messagePlaceholder')}
       bind:value={messageText}
       onkeydown={onMessageKeydown}
       style="resize:vertical;font-family:inherit;min-height:90px"
     ></textarea>
     <div class="text-sm text-muted mt-1" style="display:flex;justify-content:space-between">
-      <span>Channel: <strong>{messageModalChannel}</strong></span>
+      <span>{$t('common.channel')}: <strong>{messageModalChannel}</strong></span>
       <span>{messageText.length} / 4000</span>
     </div>
   </div>
   <div class="modal-actions">
-    <button class="btn btn-ghost" onclick={closeMessageModal} disabled={messageSending}>Cancel</button>
+    <button class="btn btn-ghost" onclick={closeMessageModal} disabled={messageSending}>{$t('common.cancel')}</button>
     <button class="btn btn-primary" onclick={sendChannelMessage} disabled={messageSending || !messageText.trim()}>
-      {messageSending ? 'Sending…' : 'SEND'}
+      {messageSending ? $t('srv.sending') : $t('srv.send')}
     </button>
   </div>
 </Modal>
@@ -360,8 +362,8 @@
 {:else if sorted.length === 0}
   <div class="empty-state">
     <div class="empty-state-icon">🖥️</div>
-    <div class="empty-state-text">No servers configured</div>
-    <div class="empty-state-sub">Use the form above to connect to an IRC server</div>
+    <div class="empty-state-text">{$t('srv.noServers')}</div>
+    <div class="empty-state-sub">{$t('srv.noServersSub')}</div>
   </div>
 {:else}
   {#each sorted as srv}
@@ -375,15 +377,15 @@
         </div>
         <div class="btn-group">
           {#if connectingServers.has(srv.id)}
-            <button class="btn btn-sm btn-success" disabled>Connecting...</button>
+            <button class="btn btn-sm btn-success" disabled>{$t('srv.connecting')}</button>
           {:else if srv.status === 'reconnecting'}
-            <button class="btn btn-sm btn-danger" onclick={() => disconnectServer(srv.id)}>Cancel reconnect</button>
+            <button class="btn btn-sm btn-danger" onclick={() => disconnectServer(srv.id)}>{$t('srv.cancelReconnect')}</button>
           {:else if srv.status !== 'connected'}
-            <button class="btn btn-sm btn-success" onclick={() => connectServer(srv.id)}>Connect</button>
+            <button class="btn btn-sm btn-success" onclick={() => connectServer(srv.id)}>{$t('srv.connect')}</button>
           {:else}
-            <button class="btn btn-sm btn-danger" onclick={() => disconnectServer(srv.id)}>Disconnect</button>
+            <button class="btn btn-sm btn-danger" onclick={() => disconnectServer(srv.id)}>{$t('dash.disconnect')}</button>
           {/if}
-          <button class="btn btn-sm btn-ghost" onclick={() => removeServer(srv.id, srv.address)} title="Remove server">🗑️</button>
+          <button class="btn btn-sm btn-ghost" onclick={() => removeServer(srv.id, srv.address)} title={$t('srv.removeTitle')}>🗑️</button>
         </div>
       </div>
 
@@ -391,7 +393,7 @@
         {#if $channels[srv.id]?.length}
           <div class="table-container">
             <table>
-              <thead><tr><th>Channel</th><th class="hide-mobile">Speed</th><th class="hide-mobile">Topic</th><th>Joined</th><th>Auto-join</th><th>Actions</th></tr></thead>
+              <thead><tr><th>{$t('common.channel')}</th><th class="hide-mobile">{$t('common.speed')}</th><th class="hide-mobile">{$t('srv.topic')}</th><th>{$t('srv.joined')}</th><th>{$t('srv.autoJoin')}</th><th>{$t('common.actions')}</th></tr></thead>
               <tbody>
                 {#each $channels[srv.id] as ch}
                   <tr>
@@ -403,23 +405,23 @@
                         —
                       {/if}
                     </td>
-                    <td class="text-muted truncate hide-mobile" style="max-width:300px;cursor:pointer" onclick={() => openTopicModal(ch.topic, ch.name)} title="Click to view full topic">{ch.topic || '—'}</td>
+                    <td class="text-muted truncate hide-mobile" style="max-width:300px;cursor:pointer" onclick={() => openTopicModal(ch.topic, ch.name)} title={$t('srv.viewTopic')}>{ch.topic || '—'}</td>
                     <td>
                       <span class="badge" class:badge-ok={ch.joined} class:badge-info={!ch.joined}>
-                        {ch.joined ? 'Yes' : 'No'}
+                        {ch.joined ? $t('common.yes') : $t('common.no')}
                       </span>
                     </td>
                     <td>
                       <span class="badge" class:badge-ok={ch.auto_join} class:badge-info={!ch.auto_join}>
-                        {ch.auto_join ? 'Yes' : 'No'}
+                        {ch.auto_join ? $t('common.yes') : $t('common.no')}
                       </span>
                     </td>
                     <td>
                       <div class="btn-group">
                         {#if ch.auto_join}
-                          <button class="btn btn-sm btn-ghost" onclick={() => toggleAutoJoin(srv.id, ch.name, false)} title="Remove from auto-join">−</button>
+                          <button class="btn btn-sm btn-ghost" onclick={() => toggleAutoJoin(srv.id, ch.name, false)} title={$t('srv.removeFromAutoJoin')}>−</button>
                         {:else}
-                          <button class="btn btn-sm btn-ghost" onclick={() => toggleAutoJoin(srv.id, ch.name, true)} title="Add to auto-join">+</button>
+                          <button class="btn btn-sm btn-ghost" onclick={() => toggleAutoJoin(srv.id, ch.name, true)} title={$t('srv.addToAutoJoin')}>+</button>
                         {/if}
                         <!-- svelte-ignore a11y_aria_attributes -->
                         <button
@@ -429,7 +431,7 @@
                           title={messagesEnabled ? (channelJoinedReason(ch.joined, ch.name, `Send a message to ${ch.name}`)?.title ?? 'Send a message') : 'Message sending is disabled in server configuration'}
                           aria-label={messagesEnabled ? (channelJoinedReason(ch.joined, ch.name, `Send a message to ${ch.name}`)?.ariaLabel ?? `Send a message to ${ch.name}`) : `Send a message to ${ch.name} (disabled: message sending disabled in config)`}
                         >✏️</button>
-                        <button class="btn btn-sm btn-ghost" onclick={() => leaveChannel(srv.id, ch.name)} title="Leave">✕</button>
+                        <button class="btn btn-sm btn-ghost" onclick={() => leaveChannel(srv.id, ch.name)} title={$t('srv.leave')}>✕</button>
                       </div>
                     </td>
                   </tr>
@@ -438,10 +440,10 @@
             </table>
           </div>
         {:else}
-          <div class="text-sm text-muted" style="padding:0.5rem 0">No channels configured</div>
+          <div class="text-sm text-muted" style="padding:0.5rem 0">{$t('srv.noChannels')}</div>
         {/if}
       {:else}
-        <div class="text-sm text-muted" style="padding:0.5rem 0">Loading channels...</div>
+        <div class="text-sm text-muted" style="padding:0.5rem 0">{$t('srv.loadingChannels')}</div>
       {/if}
 
       <div class="flex gap-1 mt-1" style="align-items:center">
@@ -461,7 +463,7 @@
           title={serverConnectionReason(srv.status, 'Join channel')?.title ?? 'Join channel'}
           aria-label={serverConnectionReason(srv.status, 'Join channel')?.ariaLabel ?? 'Join channel'}
           onclick={() => joinChannel(srv.id)}
-        >Join</button>
+        >{$t('srv.join')}</button>
       </div>
     </div>
   {/each}

@@ -600,6 +600,8 @@ Access the web UI at **http://localhost:8080**
 - Setup wizard bootstrap endpoints: `GET /api/setup/status`, `POST /api/setup/bootstrap`
 - Data backup/restore endpoints: `POST /api/admin/export`, `POST /api/admin/import`
 - Runtime logs and event stream: `GET /api/logs`, `GET /api/events` (SSE)
+- Machine-readable API reference (OpenAPI 3.0): `GET /api/docs` (YAML).
+  Browse it interactively with `npx @redocly/cli preview-docs internal/api/openapi.yaml`.
 
 **Systemd Service (Linux):**
 

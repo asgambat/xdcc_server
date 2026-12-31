@@ -64,6 +64,7 @@ func (a *API) Router() http.Handler {
 			r.Post("/resume", a.handleResumeDownload)         // POST /api/downloads/:id/resume
 			r.Post("/retry", a.handleRetryDownload)           // POST /api/downloads/:id/retry
 			r.Patch("/position", a.handleSetDownloadPosition) // PATCH /api/downloads/:id/position
+			r.Patch("/swap", a.handleSwapDownloadPositions)   // PATCH /api/downloads/:id/swap
 		})
 	})
 
@@ -110,6 +111,9 @@ func (a *API) Router() http.Handler {
 	// =====================================================================
 	r.Get("/api/stats", a.handleStats)   // GET  /api/stats
 	r.Get("/api/status", a.handleStatus) // GET  /api/status
+
+	// OpenAPI spec (public)
+	r.Get("/api/docs", a.handleOpenAPI) // GET /api/docs
 
 	// Admin export/import, logs, config, providers, setup, metrics, debug:
 	// all moved to the protected group below.

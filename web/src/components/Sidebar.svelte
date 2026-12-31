@@ -1,6 +1,7 @@
 <script>
-  import { currentView, downloadsBadge, hasAdminToken, version, SYSTEM_VIEWS } from '../lib/stores.js';
+  import { currentView, downloadsBadge, watchlistsBadge, hasAdminToken, version, SYSTEM_VIEWS } from '../lib/stores.js';
   import { createEventDispatcher } from 'svelte';
+  import { t } from '../lib/i18n.js';
   export let sidebarOpen;
   export let toggleSidebar;
 
@@ -8,15 +9,15 @@
 
 
   const navItems = [
-    { view: 'dashboard',  icon: '📊', label: 'Dashboard', section: 'Overview' },
-    { view: 'servers',    icon: '🖥️', label: 'Servers',   section: 'Overview' },
-    { view: 'downloads',  icon: '⬇️', label: 'Downloads', section: 'Overview', badge: true },
-    { view: 'search',     icon: '🔍', label: 'Search',    section: 'Search' },
-    { view: 'presets',    icon: '📋', label: 'Presets',   section: 'Search' },
-    { view: 'watchlists', icon: '👁️', label: 'Watchlists',section: 'Search' },
-    { view: 'logs',       icon: '📜', label: 'Logs',      section: 'System' },
-    { view: 'providers',  icon: '🌐', label: 'Providers', section: 'System' },
-    { view: 'settings',   icon: '⚙️', label: 'Settings',  section: 'System' },
+    { view: 'dashboard',  icon: '📊', labelKey: 'nav.dashboard', sectionKey: 'nav.overview' },
+    { view: 'servers',    icon: '🖥️', labelKey: 'nav.servers',   sectionKey: 'nav.overview' },
+    { view: 'downloads',  icon: '⬇️', labelKey: 'nav.downloads', sectionKey: 'nav.overview', badge: true },
+    { view: 'search',     icon: '🔍', labelKey: 'nav.searchPage',sectionKey: 'nav.search' },
+    { view: 'presets',    icon: '📋', labelKey: 'nav.presets',   sectionKey: 'nav.search' },
+    { view: 'watchlists', icon: '👁️', labelKey: 'nav.watchlists',sectionKey: 'nav.search', badge: true },
+    { view: 'logs',       icon: '📜', labelKey: 'nav.logs',      sectionKey: 'nav.system' },
+    { view: 'providers',  icon: '🌐', labelKey: 'nav.providers', sectionKey: 'nav.system' },
+    { view: 'settings',   icon: '⚙️', labelKey: 'nav.settings',  sectionKey: 'nav.system' },
   ];
 
   function navigate(view) {
@@ -36,16 +37,16 @@
       <div class="sidebar-titles">
         <div class="sidebar-title">XDCC Manager</div>
         {#if $version}
-          <div class="sidebar-version" title="Server version">v{$version}</div>
+          <div class="sidebar-version" title={$t('sidebar.serverVersion')}>v{$version}</div>
         {/if}
       </div>
     </div>
-    <button class="hamburger" onclick={toggleSidebar} aria-label="Close sidebar">✕</button>
+    <button class="hamburger" onclick={toggleSidebar} aria-label={$t('sidebar.close')}>✕</button>
   </div>
   <nav class="sidebar-nav">
     {#each navItems as item}
-      {#if item.section !== navItems[navItems.indexOf(item) - 1]?.section}
-        <div class="nav-section">{item.section}</div>
+      {#if item.sectionKey !== navItems[navItems.indexOf(item) - 1]?.sectionKey}
+        <div class="nav-section">{$t(item.sectionKey)}</div>
       {/if}
       <div
         class="nav-item"
@@ -56,22 +57,24 @@
         onkeydown={(e) => e.key === 'Enter' && navigate(item.view)}
       >
         <span class="nav-icon">{item.icon}</span>
-        {item.label}
-        {#if item.badge && $downloadsBadge > 0}
-          <span class="nav-badge">{$downloadsBadge}</span>
+        {$t(item.labelKey)}
+        {#if item.badge && item.view === 'downloads' && $downloadsBadge > 0}
+          <span class="nav-badge nav-badge-downloads" title={$t('nav.downloadsBadge', { n: $downloadsBadge })}>⬇️ {$downloadsBadge}</span>
+        {:else if item.badge && item.view === 'watchlists' && $watchlistsBadge > 0}
+          <span class="nav-badge nav-badge-watchlists" title={$t('nav.watchlistsBadge', { n: $watchlistsBadge })}>👁️ {$watchlistsBadge}</span>
         {/if}
       </div>
     {/each}
   </nav>
   <!-- Keyboard shortcut hints -->
   <div class="sidebar-footer">
-    <button class="shortcut-hint" onclick={() => dispatch('requestToken', '')} title="Open admin token prompt">
+    <button class="shortcut-hint" onclick={() => dispatch('requestToken', '')} title={$t('sidebar.openTokenPrompt')}>
       <kbd>Ctrl+L</kbd>
-      <span class="shortcut-label">Token</span>
+      <span class="shortcut-label">{$t('sidebar.token')}</span>
     </button>
     <span class="shortcut-hint">
       <kbd>Ctrl+K</kbd>
-      <span class="shortcut-label">Search</span>
+      <span class="shortcut-label">{$t('nav.searchPage')}</span>
     </span>
   </div>
 </aside>
@@ -154,13 +157,14 @@
   .nav-icon { font-size: 1.1rem; width: 1.5rem; text-align: center; flex-shrink: 0; }
   .nav-badge {
     margin-left: auto;
-    background: var(--accent);
     color: white;
     font-size: 0.7rem;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
     font-weight: 600;
   }
+  .nav-badge-downloads { background: var(--danger); }
+  .nav-badge-watchlists { background: var(--accent); }
   .hamburger { display: none; background: none; border: none; color: var(--text-primary); font-size: 1.5rem; cursor: pointer; padding: 0.25rem; }
 
   /* Sidebar footer — keyboard shortcuts */

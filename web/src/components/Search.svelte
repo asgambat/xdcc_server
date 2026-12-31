@@ -4,6 +4,8 @@
   import { SearchAPI, DownloadsAPI, ProvidersAPI, PresetsAPI } from '../lib/api.js';
   import { formatBytes, statusBadge, escapeHtml, normalizeSize } from '../lib/utils.js';
   import { addToast } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
   import { SEARCH_COL_WIDTHS } from '../lib/columnDefaults.js';
   import Modal from './Modal.svelte';
 
@@ -58,6 +60,7 @@
   let filterName = $state('');
   let filterBot = $state('');
   let filterServer = $state('');
+  let filterChannel = $state('');
   let filterMinMB = $state(0);
   let filterMaxMB = $state(0);
   let compactMode = $state(false);
@@ -123,6 +126,7 @@
     if (filterName.trim()) count++;
     if (filterBot.trim()) count++;
     if (filterServer.trim()) count++;
+    if (filterChannel.trim()) count++;
     if (sliderRange.hasData) {
       const minActive = filterMinMB > sliderRange.min;
       const maxActive = filterMaxMB < sliderRange.max;
@@ -140,10 +144,12 @@
     const fn = filterName.trim().toLowerCase();
     const fb = filterBot.trim().toLowerCase();
     const fs = filterServer.trim().toLowerCase();
+    const fc = filterChannel.trim().toLowerCase();
 
     if (fn) packs = packs.filter(p => (p.filename || '').toLowerCase().includes(fn));
     if (fb) packs = packs.filter(p => (p.bot || '').toLowerCase().startsWith(fb));
     if (fs) packs = packs.filter(p => (p.server?.address || '').toLowerCase().includes(fs));
+    if (fc) packs = packs.filter(p => (p.channel || '').toLowerCase().includes(fc));
     if (sliderRange.hasData) {
       const minBytes = filterMinMB > sliderRange.min ? filterMinMB * 1024 * 1024 : 0;
       const maxBytes = filterMaxMB < sliderRange.max ? filterMaxMB * 1024 * 1024 : 0;
@@ -208,7 +214,7 @@
   const SEARCH_COL_WIDTHS_KEY = 'xdcc-search-column-widths';
   const SEARCH_MIN_COL_WIDTH = 50;
   const SEARCH_COL_ORDER = ['file', 'bot', 'channel', 'size', 'server', 'actions'];
-  const SEARCH_COL_LABELS = { file: 'File', bot: 'Bot', channel: 'Channel', size: 'Size', server: 'Server', actions: 'Actions' };
+  const SEARCH_COL_LABELS = { file: 'common.file', bot: 'common.bot', channel: 'common.channel', size: 'common.size', server: 'common.server', actions: 'common.actions' };
   let searchColumnVis = $state({ file: true, bot: true, channel: true, size: true, server: true, actions: true });
   let searchShowColumnPicker = $state(false);
   let searchColumnWidths = $state({ ...SEARCH_COL_WIDTHS });
@@ -276,7 +282,7 @@
     let maxW = SEARCH_MIN_COL_WIDTH;
     m.style.fontWeight = '600';
     m.style.fontSize = '0.8rem';
-    m.textContent = SEARCH_COL_LABELS[col] || col;
+    m.textContent = get(t)(SEARCH_COL_LABELS[col]) || col;
     maxW = Math.max(maxW, m.offsetWidth + 30);
     m.style.fontWeight = 'normal';
     m.style.fontSize = '0.88rem';
@@ -415,6 +421,7 @@
     filterName = '';
     filterBot = '';
     filterServer = '';
+    filterChannel = '';
     if (sliderRange.hasData) {
       filterMinMB = sliderRange.min;
       filterMaxMB = sliderRange.max;
@@ -425,12 +432,12 @@
   }
 
   async function doSearch() {
-    if (!query.trim()) return addToast('Enter a search query', 'warning');
+    if (!query.trim()) return addToast(get(t)('search.enterQuery'), 'warning');
     // Auto-select all available providers if none were pre-selected
     if (selectedProviders.length === 0 && providers.length > 0) {
       selectedProviders = providers.map(p => p.name);
     }
-    if (selectedProviders.length === 0) return addToast('Enable at least one provider to search', 'warning');
+    if (selectedProviders.length === 0) return addToast(get(t)('search.needProvider'), 'warning');
     searching = true;
     error = '';
     clearFilters();
@@ -474,11 +481,11 @@
   }
 
   async function parseAndDownload() {
-    const msg = prompt('Paste an XDCC pack message to parse:');
+    const msg = prompt(get(t)('search.pasteMsg'));
     if (!msg) return;
     try {
       const parsed = await SearchAPI.parse(msg);
-      if (!parsed?.parsed) return addToast(parsed?.error || 'Could not parse pack info', 'error');
+      if (!parsed?.parsed) return addToast(parsed?.error || get(t)('search.couldNotParse'), 'error');
 
       const { bot, pack_message, pack_number, server_address } = parsed;
 
@@ -487,12 +494,12 @@
       let resolvedServer = server_address;
 
       if (!resolvedBot) {
-        resolvedBot = prompt('Bot name not found — enter bot name (or leave empty to cancel):');
-        if (!resolvedBot) { addToast('Parse cancelled — bot name required', 'info'); return; }
+        resolvedBot = prompt(get(t)('search.botPrompt'));
+        if (!resolvedBot) { addToast(get(t)('search.parseCancelledBot'), 'info'); return; }
       }
       if (!resolvedServer) {
-        resolvedServer = prompt('Server not found — enter server address (e.g. irc.rizon.net:6667):');
-        if (!resolvedServer) { addToast('Parse cancelled — server address required', 'info'); return; }
+        resolvedServer = prompt(get(t)('search.serverPrompt'));
+        if (!resolvedServer) { addToast(get(t)('search.parseCancelledServer'), 'info'); return; }
       }
 
       await DownloadsAPI.enqueue({
@@ -503,7 +510,7 @@
         filename: '',
         file_size: 0,
       });
-      addToast(`Download queued: ${escapeHtml(resolvedBot)} pack #${pack_number}`, 'success');
+      addToast(get(t)('search.downloadQueuedPack', { bot: escapeHtml(resolvedBot), pack: pack_number }), 'success');
     } catch (e) { addToast(e.message, 'error'); }
   }
 
@@ -520,13 +527,13 @@
         file_size: pack.size,
         server_address: pack.server?.address || 'unknown',
       });
-      addToast(`Download queued: ${escapeHtml(pack.filename)}`, 'success');
+      addToast(get(t)('search.downloadQueued', { file: escapeHtml(pack.filename) }), 'success');
     } catch (e) { addToast(e.message, 'error'); }
   }
 
   async function saveAsPreset() {
     const name = presetName.trim();
-    if (!name) return addToast('Enter a preset name', 'warning');
+    if (!name) return addToast(get(t)('search.enterPresetName'), 'warning');
     try {
       await PresetsAPI.create({
         name,
@@ -535,7 +542,7 @@
         min_size: normalizeSize(minSize),
         max_size: normalizeSize(maxSize),
       });
-      addToast(`Preset "${name}" created`, 'success');
+      addToast(get(t)('search.presetCreated', { name }), 'success');
       showSavePresetModal = false;
       presetName = '';
     } catch (e) { addToast(e.message, 'error'); }
@@ -627,13 +634,13 @@
 <div class="card mb-2">
   <div class="filters-bar">
     <div class="form-group" style="flex:1;min-width:250px;position:relative">
-      <label class="form-label" for="search-query">Search Query</label>
+      <label class="form-label" for="search-query">{$t('search.queryLabel')}</label>
       <input
         id="search-query"
         class="form-input"
         bind:value={query}
         bind:this={inputRef}
-        placeholder="e.g. Ubuntu 24.04"
+        placeholder={$t('search.queryPlaceholder')}
         onfocus={handleInputFocus}
         onblur={handleInputBlur}
         onkeydown={handleDropdownKeydown}
@@ -657,23 +664,23 @@
       {/if}
     </div>
     <div class="form-group" style="min-width:120px">
-      <label class="form-label" for="search-min-size">Min Size</label>
-      <input id="search-min-size" class="form-input" bind:value={minSize} placeholder="e.g. 100MB" />
+      <label class="form-label" for="search-min-size">{$t('search.minSize')}</label>
+      <input id="search-min-size" class="form-input" bind:value={minSize} placeholder={$t('search.minSizePlaceholder')} />
     </div>
     <div class="form-group" style="min-width:120px">
-      <label class="form-label" for="search-max-size">Max Size</label>
-      <input id="search-max-size" class="form-input" bind:value={maxSize} placeholder="e.g. 4GB" />
+      <label class="form-label" for="search-max-size">{$t('search.maxSize')}</label>
+      <input id="search-max-size" class="form-input" bind:value={maxSize} placeholder={$t('search.maxSizePlaceholder')} />
     </div>
     <div class="form-group" style="display:flex;align-items:end">
       <button class="btn btn-primary btn-lg" onclick={doSearch} disabled={searching}>
-        {searching ? '🔍 Searching...' : '🔍 Search'}
+        {searching ? $t('search.searching') : $t('search.search')}
       </button>
     </div>
   </div>
 
   <div class="flex gap-1" style="flex-wrap:wrap;align-items:center">
     {#if providers.length > 1}
-      <span class="text-sm text-muted">Providers:</span>
+      <span class="text-sm text-muted">{$t('search.providers')}</span>
       {#each providers as p}
         <button class="btn btn-sm" class:btn-primary={selectedProviders.includes(p.name)} class:btn-ghost={!selectedProviders.includes(p.name)} onclick={() => toggleProvider(p.name)}>
           {p.name}
@@ -681,29 +688,29 @@
       {/each}
       <span class="separator-dot">·</span>
     {/if}
-    <label class="toggle-label" title="Collapse duplicate results sharing the same filename, size, and bot family">
+    <label class="toggle-label" title={$t('search.compactTitle')}>
       <input type="checkbox" bind:checked={compactMode} />
-      <span class="toggle-text">Compact</span>
+      <span class="toggle-text">{$t('search.compact')}</span>
     </label>
-    <span class="text-sm text-muted">Media:</span>
+    <span class="text-sm text-muted">{$t('search.media')}</span>
     <div class="media-filter-group" role="radiogroup" aria-label="Media type filter">
-      <button class="media-filter-btn" class:active={mediaFilter === 'all'} onclick={() => mediaFilter = 'all'} title="Show all file types">All</button>
-      <button class="media-filter-btn" class:active={mediaFilter === 'video'} onclick={() => mediaFilter = 'video'} title="🎬 Video (avi, mpeg, mkv, mp4, mpg, mov)">🎬</button>
-      <button class="media-filter-btn" class:active={mediaFilter === 'audio'} onclick={() => mediaFilter = 'audio'} title="🎵 Audio (mp3, m4a, ogg, flac, aac)">🎵</button>
-      <button class="media-filter-btn" class:active={mediaFilter === 'books'} onclick={() => mediaFilter = 'books'} title="📚 Books (epub, mobi, pdf)">📚</button>
-      <button class="media-filter-btn" class:active={mediaFilter === 'zip'} onclick={() => mediaFilter = 'zip'} title="📦 Archives (zip, rar, 7z, tar, gz, bz2, xz)">📦</button>
+      <button class="media-filter-btn" class:active={mediaFilter === 'all'} onclick={() => mediaFilter = 'all'} title={$t('search.mediaAllTitle')}>{$t('search.mediaAll')}</button>
+      <button class="media-filter-btn" class:active={mediaFilter === 'video'} onclick={() => mediaFilter = 'video'} title={$t('search.mediaVideoTitle')}>🎬</button>
+      <button class="media-filter-btn" class:active={mediaFilter === 'audio'} onclick={() => mediaFilter = 'audio'} title={$t('search.mediaAudioTitle')}>🎵</button>
+      <button class="media-filter-btn" class:active={mediaFilter === 'books'} onclick={() => mediaFilter = 'books'} title={$t('search.mediaBooksTitle')}>📚</button>
+      <button class="media-filter-btn" class:active={mediaFilter === 'zip'} onclick={() => mediaFilter = 'zip'} title={$t('search.mediaZipTitle')}>📦</button>
     </div>
-    <label class="toggle-label" title="Exclude low-quality packs containing MD or TS in the filename">
+    <label class="toggle-label" title={$t('search.hqTitle')}>
       <input type="checkbox" bind:checked={hqMode} />
-      <span class="toggle-text">HQ</span>
+      <span class="toggle-text">{$t('search.hq')}</span>
     </label>
-    <label class="toggle-label" title="Keep only packs whose filename starts with the search query">
+    <label class="toggle-label" title={$t('search.prefixTitle')}>
       <input type="checkbox" bind:checked={prefixMode} />
-      <span class="toggle-text">Prefix</span>
+      <span class="toggle-text">{$t('search.prefix')}</span>
     </label>
     <span class="separator-dot">·</span>
     <label class="page-size-label">
-      <span class="page-size-text">Results:</span>
+      <span class="page-size-text">{$t('search.results')}</span>
       <select class="page-size-select" bind:value={pageSize}>
         <option value={10}>10</option>
         <option value={50}>50</option>
@@ -716,7 +723,7 @@
 </div>
 
 <div class="flex gap-1 mb-2" style="align-items:center">
-  <button class="btn btn-sm btn-ghost" onclick={parseAndDownload}>📋 Parse & Download from IRC message</button>
+  <button class="btn btn-sm btn-ghost" onclick={parseAndDownload}>{$t('search.parseDownload')}</button>
 </div>
 
 {#if searching}
@@ -724,45 +731,46 @@
 {:else if error}
   <div class="empty-state">
     <div class="empty-state-icon">⚠️</div>
-    <div class="empty-state-text">Search failed</div>
+    <div class="empty-state-text">{$t('search.failed')}</div>
     <div class="empty-state-sub">{error}</div>
   </div>
 {:else if results}
   <div class="card">
     <div class="card-header">
-      <span class="card-title">Results</span>
-      <span class="text-sm text-muted">{results.total_results || results.packs?.length || 0} packs found</span>
+      <span class="card-title">{$t('search.resultsTitle')}</span>
+      <span class="text-sm text-muted">{$t('search.packsFound', { n: results.total_results || results.packs?.length || 0 })}</span>
       <div style="position:relative">
-        <button class="btn btn-sm btn-ghost" onclick={(e) => { e.stopPropagation(); searchShowColumnPicker = !searchShowColumnPicker; }}>⚙️ Columns</button>
+        <button class="btn btn-sm btn-ghost" onclick={(e) => { e.stopPropagation(); searchShowColumnPicker = !searchShowColumnPicker; }}>{$t('search.columns')}</button>
         {#if searchShowColumnPicker}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="column-picker" role="menu" tabindex="-1" style="right:0;min-width:160px" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') searchShowColumnPicker = false; }}>
             {#each SEARCH_COL_ORDER as col}
               <label class="column-picker-item">
                 <input type="checkbox" checked={searchColumnVis[col]} onchange={() => toggleSearchColumn(col)} />
-                <span>{SEARCH_COL_LABELS[col] || col}</span>
+                <span>{$t(SEARCH_COL_LABELS[col])}</span>
               </label>
             {/each}
             <div class="column-picker-separator"></div>
-            <button class="column-picker-item column-picker-action" onclick={(e) => { searchAutoFitAllColumns(e); searchShowColumnPicker = false; }}>📐 Auto-fit all</button>
-            <button class="column-picker-item column-picker-action" onclick={() => { searchResetColumnWidths(); searchShowColumnPicker = false; }}>↺ Reset defaults</button>
+            <button class="column-picker-item column-picker-action" onclick={(e) => { searchAutoFitAllColumns(e); searchShowColumnPicker = false; }}>{$t('search.autoFit')}</button>
+            <button class="column-picker-item column-picker-action" onclick={() => { searchResetColumnWidths(); searchShowColumnPicker = false; }}>{$t('search.resetDefaults')}</button>
           </div>
         {/if}
       </div>
-      <button class="btn btn-sm btn-primary" onclick={() => { presetName = query.trim(); showSavePresetModal = true; }}>💾 Save as preset</button>
+      <button class="btn btn-sm btn-primary" onclick={() => { presetName = query.trim(); showSavePresetModal = true; }}>{$t('search.savePreset')}</button>
     </div>
     {#if results.packs?.length > 0}
       <!-- Client-side filter bar — always visible when results exist, even if all filtered out -->
       <div class="filter-bar">
         <div class="filter-inputs">
-          <input class="form-input" bind:value={filterName} placeholder="Filter by name..." />
-          <input class="form-input" bind:value={filterBot} placeholder="Filter by bot..." />
-          <input class="form-input" bind:value={filterServer} placeholder="Filter by server..." />
+          <input class="form-input" bind:value={filterName} placeholder={$t('search.filterName')} />
+          <input class="form-input" bind:value={filterBot} placeholder={$t('search.filterBot')} />
+          <input class="form-input" bind:value={filterServer} placeholder={$t('search.filterServer')} />
+          <input class="form-input" bind:value={filterChannel} placeholder={$t('search.filterChannel')} />
           {#if sliderRange.hasData}
             <div class="dual-slider-group">
               <div class="dual-slider-labels">
-                <span class="slider-label">Min {filterMinMB} MB</span>
-                <span class="slider-label">Max {filterMaxMB} MB</span>
+                <span class="slider-label">{$t('search.minLabel', { n: filterMinMB })}</span>
+                <span class="slider-label">{$t('search.maxLabel', { n: filterMaxMB })}</span>
               </div>
               <div class="dual-slider-tracks">
                 <input type="range" class="size-slider size-slider-min"
@@ -779,7 +787,7 @@
         </div>
         {#if activeFilterCount > 0}
           <button class="btn btn-sm btn-ghost" onclick={clearFilters}>
-            ✕ Clear {activeFilterCount} filter{activeFilterCount !== 1 ? 's' : ''}
+            {$t('search.clearFilters', { count: activeFilterCount, s: activeFilterCount !== 1 ? 's' : '' })}
           </button>
         {/if}
       </div>
@@ -789,32 +797,32 @@
         <table style="table-layout:fixed;width:100%" bind:this={searchTable}>
           <thead>
             <tr>
-              {#if searchColumnVis.file}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('filename')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('filename'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.file}px;position:relative">File <span class="sort-icon">{sortIcon('filename')}</span>
+              {#if searchColumnVis.file}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('filename')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('filename'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.file}px;position:relative">{$t('common.file')} <span class="sort-icon">{sortIcon('filename')}</span>
                 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <div class="resize-handle" role="separator" onmousedown={(e) => searchStartResize(e, 'file')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); searchAutoFitColumn(e, 'file'); }}></div>
               </th>{/if}
-              {#if searchColumnVis.bot}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('bot')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('bot'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.bot}px;position:relative">Bot <span class="sort-icon">{sortIcon('bot')}</span>
+              {#if searchColumnVis.bot}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('bot')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('bot'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.bot}px;position:relative">{$t('common.bot')} <span class="sort-icon">{sortIcon('bot')}</span>
                 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <div class="resize-handle" role="separator" onmousedown={(e) => searchStartResize(e, 'bot')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); searchAutoFitColumn(e, 'bot'); }}></div>
               </th>{/if}
-              {#if searchColumnVis.channel}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('channel')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('channel'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.channel}px;position:relative">Channel <span class="sort-icon">{sortIcon('channel')}</span>
+              {#if searchColumnVis.channel}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('channel')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('channel'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.channel}px;position:relative">{$t('common.channel')} <span class="sort-icon">{sortIcon('channel')}</span>
                 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <div class="resize-handle" role="separator" onmousedown={(e) => searchStartResize(e, 'channel')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); searchAutoFitColumn(e, 'channel'); }}></div>
               </th>{/if}
-              {#if searchColumnVis.size}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('size')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('size'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.size}px;position:relative">Size <span class="sort-icon">{sortIcon('size')}</span>
+              {#if searchColumnVis.size}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('size')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('size'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.size}px;position:relative">{$t('common.size')} <span class="sort-icon">{sortIcon('size')}</span>
                 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <div class="resize-handle" role="separator" onmousedown={(e) => searchStartResize(e, 'size')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); searchAutoFitColumn(e, 'size'); }}></div>
               </th>{/if}
-              {#if searchColumnVis.server}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('server')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('server'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.server}px;position:relative">Server <span class="sort-icon">{sortIcon('server')}</span>
+              {#if searchColumnVis.server}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('server')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('server'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.server}px;position:relative">{$t('common.server')} <span class="sort-icon">{sortIcon('server')}</span>
                 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <div class="resize-handle" role="separator" onmousedown={(e) => searchStartResize(e, 'server')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); searchAutoFitColumn(e, 'server'); }}></div>
               </th>{/if}
-              {#if searchColumnVis.actions}<th style="width:{searchColumnWidths.actions}px;position:relative">Actions
+              {#if searchColumnVis.actions}<th style="width:{searchColumnWidths.actions}px;position:relative">{$t('common.actions')}
                 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <div class="resize-handle" role="separator" onmousedown={(e) => searchStartResize(e, 'actions')} ondblclick={(e) => { e.stopPropagation(); searchAutoFitColumn(e, 'actions'); }}></div>
@@ -824,13 +832,13 @@
           <tbody>
             {#each sortedPacks as pack}
               <tr>
-                {#if searchColumnVis.file}<td class="truncate" title={pack.filename}>{pack.filename || 'Unknown'}</td>{/if}
+                {#if searchColumnVis.file}<td class="truncate" title={pack.filename}>{pack.filename || $t('search.unknown')}</td>{/if}
                 {#if searchColumnVis.bot}<td>{pack.bot || '—'}</td>{/if}
                 {#if searchColumnVis.channel}<td>{pack.channel || '—'}</td>{/if}
                 {#if searchColumnVis.size}<td class="text-sm">{formatBytes(pack.size)}</td>{/if}
                 {#if searchColumnVis.server}<td><span class="badge badge-info">{pack.server?.address || '?'}</span></td>{/if}
                 {#if searchColumnVis.actions}<td>
-                  <button class="btn btn-sm btn-primary" onclick={() => downloadPack(pack)}>⬇️ <span class="hide-mobile">Download</span></button>
+                  <button class="btn btn-sm btn-primary" onclick={() => downloadPack(pack)}>⬇️ <span class="hide-mobile">{$t('search.download')}</span></button>
                 </td>{/if}
               </tr>
             {/each}
@@ -839,24 +847,24 @@
       </div>
       {#if results.packs.length >= pageSize}
         <div class="pagination">
-          <span class="page-info">Showing first {pageSize} results. Refine your search for more specific results.</span>
+          <span class="page-info">{$t('search.showingFirst', { n: pageSize })}</span>
         </div>
       {/if}
       {:else if results.packs?.length > 0}
       <div class="empty-state">
-        <div class="empty-state-text">All {results.packs.length} results filtered out</div>
+        <div class="empty-state-text">{$t('search.filteredOut', { n: results.packs.length })}</div>
         <div class="empty-state-sub">
           {#if activeFilterCount > 0}
-            <button class="btn btn-sm btn-ghost" onclick={clearFilters}>✕ Clear filters to see results</button>
+            <button class="btn btn-sm btn-ghost" onclick={clearFilters}>{$t('search.clearToSee')}</button>
           {:else}
-            Try adjusting the client-side filters above
+            {$t('search.adjustFilters')}
           {/if}
         </div>
       </div>
     {:else}
       <div class="empty-state">
-        <div class="empty-state-text">No results found</div>
-        <div class="empty-state-sub">Try a different search query</div>
+        <div class="empty-state-text">{$t('search.noResults')}</div>
+        <div class="empty-state-sub">{$t('search.noResultsSub')}</div>
       </div>
     {/if}
     {/if}
@@ -864,22 +872,22 @@
 {:else}
   <div class="empty-state">
     <div class="empty-state-icon">🔍</div>
-    <div class="empty-state-text">Search for XDCC packs</div>
-    <div class="empty-state-sub">Search across multiple providers (NIBL, SubSplease, XDCC.eu)</div>
+    <div class="empty-state-text">{$t('search.emptyTitle')}</div>
+    <div class="empty-state-sub">{$t('search.emptySub')}</div>
   </div>
 {/if}
 
-<Modal title="Save Search as Preset" visible={showSavePresetModal} on:close={() => showSavePresetModal = false}>
+<Modal title={$t('search.savePresetModal')} visible={showSavePresetModal} on:close={() => showSavePresetModal = false}>
   <div class="form-group">
-    <label class="form-label" for="save-preset-name">Preset Name</label>
-    <input id="save-preset-name" class="form-input" bind:value={presetName} placeholder="e.g. Ubuntu ISOs" />
+    <label class="form-label" for="save-preset-name">{$t('search.presetName')}</label>
+    <input id="save-preset-name" class="form-input" bind:value={presetName} placeholder={$t('search.presetNamePlaceholder')} />
   </div>
   <div class="text-sm text-muted mb-1">
-    Query: <code>{query.trim()}</code>
+    {$t('search.query')} <code>{query.trim()}</code>
   </div>
   <div class="modal-actions">
-    <button class="btn btn-ghost" onclick={() => showSavePresetModal = false}>Cancel</button>
-    <button class="btn btn-primary" onclick={saveAsPreset}>Save Preset</button>
+    <button class="btn btn-ghost" onclick={() => showSavePresetModal = false}>{$t('common.cancel')}</button>
+    <button class="btn btn-primary" onclick={saveAsPreset}>{$t('search.savePresetBtn')}</button>
   </div>
 </Modal>
 

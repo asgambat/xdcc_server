@@ -22,9 +22,17 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
 
 printf '%s\n' "$NEW" > .version
 
+# Keep the OpenAPI spec version in sync with .version (single source of truth).
+OPENAPI_FILE="internal/api/openapi.yaml"
+sed -i -E 's|^(  version: ")[^"]*(".*)$|\1'"$NEW"'\2|' "$OPENAPI_FILE"
+grep -q '^  version: "'"$NEW"'"' "$OPENAPI_FILE" || {
+  echo "ERROR: could not update info.version in $OPENAPI_FILE" >&2
+  exit 1
+}
+
 echo "Bumped $OLD -> $NEW"
 
-git add .version
+git add .version "$OPENAPI_FILE"
 if git commit -m "chore: bump to $NEW"; then
   git tag -f "v$NEW"
   echo ""

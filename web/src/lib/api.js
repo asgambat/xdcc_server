@@ -101,6 +101,7 @@ export const DownloadsAPI = {
   resume(id)      { return api.post(`/downloads/${id}/resume`); },
   retry(id)       { return api.post(`/downloads/${id}/retry`); },
   position(id, p) { return api.patch(`/downloads/${id}/position`, { priority: p }); },
+  swap(id, targetId) { return api.patch(`/downloads/${id}/swap`, { target_id: targetId }); },
   bulk(ids, action) { return api.post('/downloads/bulk', { ids, action }); },
   deleteAllHistory() { return api.del('/downloads/history', { adminToken: getAdminToken() }); },
 };

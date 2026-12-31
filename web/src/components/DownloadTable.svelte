@@ -1,5 +1,11 @@
 <script>
-  let { items = [], selectedDownloads, toggleDownload, toggleSelectAll, formatBytes, formatSpeed, formatETA, statusBadge, showSelect = true, onPause, onResume, onRetry, onRemove, onMoveUp, onMoveDown } = $props();
+  import { t } from '../lib/i18n.js';
+
+  let { items = [], selectedDownloads, toggleDownload, toggleSelectAll, formatBytes, formatSpeed, formatETA, statusBadge, showSelect = true, onPause, onResume, onRetry, onRemove, onMoveUp, onMoveDown, onMoveTo } = $props();
+
+  // HTML5 drag & drop state for queue reordering (queued/paused rows only).
+  let dragId = $state(null);
+  let dragOverId = $state(null);
 
   function handlePause(id) { onPause?.(id); }
   function handleResume(id) { onResume?.(id); }
@@ -7,9 +13,35 @@
   function handleRemove(id) { onRemove?.(id); }
   function handleMoveUp(id) { onMoveUp?.(id); }
   function handleMoveDown(id) { onMoveDown?.(id); }
+
+  function isOrderable(item) {
+    return item.status === 'queued' || item.status === 'paused';
+  }
+
+  function handleDragStart(id) { dragId = id; }
+  function handleDragEnd() { dragId = null; dragOverId = null; }
+  function handleDragOver(id, e) {
+    if (dragId && dragId !== id) {
+      e.preventDefault(); // allow drop
+      dragOverId = id;
+    }
+  }
+  function handleDrop(id) {
+    if (dragId && dragId !== id) onMoveTo?.(dragId, id);
+    dragId = null;
+    dragOverId = null;
+  }
 </script>
 
 <style>
+  tr.dragging {
+    opacity: 0.4;
+  }
+  tr.drag-over {
+    outline: 2px dashed var(--accent);
+    outline-offset: -2px;
+  }
+
   .download-card {
     background: var(--bg-card);
     border: 1px solid var(--border-color);
@@ -40,24 +72,32 @@
               <input type="checkbox" onchange={toggleSelectAll} checked={items.length > 0 && items.every(d => selectedDownloads?.has(d.id))} />
             </th>
           {/if}
-          <th>File</th>
-          <th>Bot</th>
-          <th>Size</th>
-          <th>Progress</th>
-          <th>Speed</th>
-          <th>ETA</th>
-          <th>Actions</th>
+          <th>{$t('common.file')}</th>
+          <th>{$t('common.bot')}</th>
+          <th>{$t('common.size')}</th>
+          <th>{$t('common.progress')}</th>
+          <th>{$t('common.speed')}</th>
+          <th>{$t('common.eta')}</th>
+          <th>{$t('common.actions')}</th>
         </tr>
       </thead>
       <tbody>
         {#each items as item (item.id)}
-          <tr>
+          <tr
+            draggable={isOrderable(item)}
+            class:dragging={dragId === item.id}
+            class:drag-over={dragOverId === item.id && dragId !== item.id}
+            ondragstart={() => isOrderable(item) && handleDragStart(item.id)}
+            ondragend={handleDragEnd}
+            ondragover={(e) => handleDragOver(item.id, e)}
+            ondrop={() => handleDrop(item.id)}
+          >
             {#if showSelect}
               <td class="checkbox-cell">
                 <input type="checkbox" checked={selectedDownloads?.has(item.id)} onchange={() => toggleDownload(item.id)} />
               </td>
             {/if}
-            <td class="truncate" style="max-width:200px" title={item.filename}>{item.filename || 'Unknown'}</td>
+            <td class="truncate" style="max-width:200px" title={item.filename}>{item.filename || $t('common.unknown')}</td>
             <td>{item.bot || '—'}</td>
             <td class="text-sm">{formatBytes(item.file_size)}</td>
             <td style="min-width:120px">
@@ -78,19 +118,19 @@
             <td>
               <div class="btn-group">
                 {#if item.status === 'queued' || item.status === 'paused'}
-                  <button class="btn btn-sm btn-ghost" onclick={() => handleMoveUp(item.id)} title="Move Up">↑</button>
-                  <button class="btn btn-sm btn-ghost" onclick={() => handleMoveDown(item.id)} title="Move Down">↓</button>
+                  <button class="btn btn-sm btn-ghost" onclick={() => handleMoveUp(item.id)} title={$t('dt.moveUp')}>↑</button>
+                  <button class="btn btn-sm btn-ghost" onclick={() => handleMoveDown(item.id)} title={$t('dt.moveDown')}>↓</button>
                 {/if}
                 {#if item.status === 'downloading'}
-                  <button class="btn btn-sm btn-warning" onclick={() => handlePause(item.id)} title="Pause">⏸️</button>
+                  <button class="btn btn-sm btn-warning" onclick={() => handlePause(item.id)} title={$t('common.pause')}>⏸️</button>
                 {/if}
                 {#if item.status === 'paused'}
-                  <button class="btn btn-sm btn-success" onclick={() => handleResume(item.id)} title="Resume">▶️</button>
+                  <button class="btn btn-sm btn-success" onclick={() => handleResume(item.id)} title={$t('common.resume')}>▶️</button>
                 {/if}
                 {#if ['failed', 'skipped_existing', 'completed'].includes(item.status)}
-                  <button class="btn btn-sm btn-primary" onclick={() => handleRetry(item.id)} title="Retry">🔄</button>
+                  <button class="btn btn-sm btn-primary" onclick={() => handleRetry(item.id)} title={$t('common.retry')}>🔄</button>
                 {/if}
-                <button class="btn btn-sm btn-ghost" onclick={() => handleRemove(item.id)} title="Remove">🗑️</button>
+                <button class="btn btn-sm btn-ghost" onclick={() => handleRemove(item.id)} title={$t('common.remove')}>🗑️</button>
               </div>
             </td>
           </tr>
@@ -106,12 +146,12 @@
               {#if showSelect}
                 <input type="checkbox" checked={selectedDownloads?.has(item.id)} onchange={() => toggleDownload(item.id)} />
               {/if}
-              <strong class="truncate" style="min-width:0">{item.filename || 'Unknown'}</strong>
+              <strong class="truncate" style="min-width:0">{item.filename || $t('common.unknown')}</strong>
             </div>
             <button class="btn btn-sm btn-ghost" onclick={() => handleRemove(item.id)}>🗑️</button>
           </div>
           <div class="card-row">
-            <span class="text-sm">Bot: {item.bot || '—'}</span>
+            <span class="text-sm">{$t('common.bot')}: {item.bot || '—'}</span>
             <span class="text-sm">{formatBytes(item.file_size)}</span>
           </div>
           <div style="margin: 0.5rem 0;">

@@ -120,6 +120,10 @@ export const downloadsBadge = derived([activeDownloads, queuedDownloads], ([$a, 
   $a.length + $q.length
 );
 
+export const watchlistsBadge = derived(watchlists, $wl =>
+  $wl.filter(w => (w.last_results?.length || 0) > 0).length
+);
+
 export function addToast(message, type = 'info') {
   const id = Date.now() + Math.random();
   toasts.update(t => [...t, { id, message, type }]);

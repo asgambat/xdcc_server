@@ -4,6 +4,8 @@
   import { WatchlistsAPI, DownloadsAPI } from '../lib/api.js';
   import { escapeHtml, createEditFormFocuser } from '../lib/utils.js';
   import { MAIN_WATCHLIST_COL_WIDTHS } from '../lib/columnDefaults.js';
+  import { t } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
   import Modal from './Modal.svelte';
 
   let loading = $state(true);
@@ -95,7 +97,7 @@
   // --- Resizable column widths for main table (persisted to localStorage) ---
   const MAIN_COL_WIDTHS_KEY = 'xdcc-watchlist-main-column-widths';
   const MAIN_MIN_COL_WIDTH = 50;
-  const MAIN_COL_LABELS = { name: 'Name', query: 'Query', interval: 'Interval', last_run: 'Last Run', new: 'New', actions: 'Actions' };
+  const MAIN_COL_LABELS = { name: 'common.name', query: 'common.query', interval: 'wl.interval', last_run: 'wl.lastRun', new: 'wl.new', actions: 'common.actions' };
   const MAIN_COL_ORDER = ['name', 'query', 'interval', 'last_run', 'new', 'actions'];
   let mainColumnWidths = $state({ name: 180, query: 200, interval: 80, last_run: 150, new: 60, actions: 140 });
   let mainResizing = $state(null);
@@ -162,7 +164,7 @@
     let maxW = MAIN_MIN_COL_WIDTH;
     m.style.fontWeight = '600';
     m.style.fontSize = '0.8rem';
-    m.textContent = MAIN_COL_LABELS[col] || col;
+    m.textContent = get(t)(MAIN_COL_LABELS[col]) || col;
     maxW = Math.max(maxW, m.offsetWidth + 30);
     m.style.fontWeight = 'normal';
     m.style.fontSize = '0.88rem';
@@ -243,16 +245,16 @@
   }
 
   async function save() {
-    if (!form.name.trim() || !form.query.trim()) return addToast('Name and query required', 'warning');
+    if (!form.name.trim() || !form.query.trim()) return addToast(get(t)('wl.nameQueryRequired'), 'warning');
     // @ts-ignore - svelte-check type inference conflict
     const payload = { ...form, name: form.name.trim(), query: form.query.trim(), interval_minutes: parseInt(form.interval_minutes) || 60 };
     try {
       if (editingId) {
         await WatchlistsAPI.update(editingId, payload);
-        addToast('Watchlist updated', 'success');
+        addToast(get(t)('wl.updated'), 'success');
       } else {
         await WatchlistsAPI.create(payload);
-        addToast('Watchlist created', 'success');
+        addToast(get(t)('wl.created'), 'success');
       }
       resetForm();
       await load();
@@ -260,14 +262,14 @@
   }
 
   async function remove(id) {
-    try { await WatchlistsAPI.remove(id); addToast('Watchlist removed', 'info'); await load(); }
+    try { await WatchlistsAPI.remove(id); addToast(get(t)('wl.removed'), 'info'); await load(); }
     catch (e) { addToast(e.message, 'error'); }
   }
 
   async function runWatchlist(id) {
     try {
       const result = await WatchlistsAPI.run(id);
-      addToast(`Watchlist run complete: found ${result?.new_packs?.length || result?.new_results || 0} new packs`, 'success');
+      addToast(get(t)('wl.runComplete', { n: result?.new_packs?.length || 0 }), 'success');
       await load(); // reload to get updated results
     } catch (e) { addToast(e.message, 'error'); }
   }
@@ -286,13 +288,13 @@
         filename: item.filename,
         file_size: item.size,
       });
-      addToast(`Enqueued: ${escapeHtml(item.filename)}`, 'success');
+      addToast(get(t)('wl.enqueued', { file: escapeHtml(item.filename) }), 'success');
     } catch (e) { addToast(e.message, 'error'); }
   }
 
   function openResultsModal(w) {
     const items = w.last_results || [];
-    if (!items.length) return addToast('No results yet', 'info');
+    if (!items.length) return addToast(get(t)('wl.noResults'), 'info');
     // Sort: filename (asc, case-insensitive), size (asc), bot name (asc, case-insensitive)
     resultsItems = [...items].sort((a, b) => {
       const fnA = (a.filename || '').toLowerCase();
@@ -318,7 +320,7 @@
     for (const item of filteredResults) {
       await downloadResult(item);
     }
-    addToast(`Download all completed: ${filteredResults.length} packs enqueued`, 'success');
+    addToast(get(t)('wl.downloadAllDone', { n: filteredResults.length }), 'success');
   }
 </script>
 
@@ -340,31 +342,31 @@
   <div class="drag-guide-line" style="left:{mainDragIndicator.x}px;top:{mainDragIndicator.top}px;height:{mainDragIndicator.height}px"></div>
 {/if}
 
-<Modal title={`Watchlist: ${resultsWatchlist?.name || ''} (${filteredResults.length} / ${resultsItems.length} results)`} visible={showResultsModal} on:close={() => showResultsModal = false}>
+<Modal title={$t('wl.resultsModal', { name: resultsWatchlist?.name || '', shown: filteredResults.length, total: resultsItems.length })} visible={showResultsModal} on:close={() => showResultsModal = false}>
   <div class="wl-filters" style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
-    <input class="form-input" style="flex:1" placeholder="Filter by filename…" bind:value={resultsFilterFilename} />
-    <input class="form-input" style="flex:1" placeholder="Filter by bot…" bind:value={resultsFilterBot} />
+    <input class="form-input" style="flex:1" placeholder={$t('wl.filterFilename')} bind:value={resultsFilterFilename} />
+    <input class="form-input" style="flex:1" placeholder={$t('wl.filterBot')} bind:value={resultsFilterBot} />
     <span class="text-sm text-muted" style="white-space:nowrap;display:flex;align-items:center">
       {filteredResults.length} / {resultsItems.length}
     </span>
   </div>
   <div class="table-container" style="max-height:500px;overflow-y:auto">
     <table>
-      <thead><tr><th>File</th><th>Bot</th><th>Size</th><th>Action</th></tr></thead>
+      <thead><tr><th>{$t('common.file')}</th><th>{$t('common.bot')}</th><th>{$t('common.size')}</th><th>{$t('common.action')}</th></tr></thead>
       <tbody>
         {#each filteredResults as r}
           <tr>
-            <td class="truncate" style="max-width:200px" title={r.filename || 'Unknown'}>{r.filename || 'Unknown'}</td>
+            <td class="truncate" style="max-width:200px" title={r.filename || $t('common.unknown')}>{r.filename || $t('common.unknown')}</td>
             <td class="text-sm">{r.bot || '—'}</td>
             <td class="text-sm">{r.size ? (r.size / 1024 / 1024).toFixed(1) + ' MB' : '—'}</td>
-            <td><button class="btn btn-sm btn-primary" onclick={() => downloadResult(r)} title="Download">⬇️</button></td>
+            <td><button class="btn btn-sm btn-primary" onclick={() => downloadResult(r)} title={$t('common.download')}>⬇️</button></td>
           </tr>
         {/each}
       </tbody>
     </table>
   </div>
   <div class="flex gap-1 mt-1" style="justify-content:flex-end">
-    <button class="btn btn-sm btn-primary" onclick={downloadAllResults}>⬇️ Download All ({filteredResults.length})</button>
+    <button class="btn btn-sm btn-primary" onclick={downloadAllResults}>{$t('wl.downloadAll', { n: filteredResults.length })}</button>
   </div>
 </Modal>
 
@@ -373,65 +375,65 @@
 {:else}
   <div class="card mb-2" class:card-highlight={formHighlight} bind:this={formCard}>
     <div class="card-header">
-      <span class="card-title">{editingId ? 'Edit Watchlist' : 'Create Watchlist'}</span>
+      <span class="card-title">{editingId ? $t('wl.editTitle') : $t('wl.createTitle')}</span>
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label" for="wl-form-name">Name</label>
+        <label class="form-label" for="wl-form-name">{$t('common.name')}</label>
         <input id="wl-form-name" class="form-input" bind:value={form.name} placeholder="e.g. Ubuntu ISOs Monitor" />
       </div>
       <div class="form-group">
-        <label class="form-label" for="wl-form-query">Query</label>
+        <label class="form-label" for="wl-form-query">{$t('common.query')}</label>
         <input id="wl-form-query" class="form-input" bind:value={form.query} bind:this={queryInput} placeholder="e.g. Ubuntu 24.04" />
       </div>
       <div class="form-group">
-        <label class="form-label" for="wl-form-interval">Interval (minutes)</label>
+        <label class="form-label" for="wl-form-interval">{$t('wl.intervalMinutes')}</label>
         <input id="wl-form-interval" class="form-input" bind:value={form.interval_minutes} type="number" min="5" />
       </div>
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label" for="wl-form-min">Min Size</label>
-        <input id="wl-form-min" class="form-input" bind:value={form.min_size} placeholder="optional" />
+        <label class="form-label" for="wl-form-min">{$t('common.minSize')}</label>
+        <input id="wl-form-min" class="form-input" bind:value={form.min_size} placeholder={$t('common.optional')} />
       </div>
       <div class="form-group">
-        <label class="form-label" for="wl-form-max">Max Size</label>
-        <input id="wl-form-max" class="form-input" bind:value={form.max_size} placeholder="optional" />
+        <label class="form-label" for="wl-form-max">{$t('common.maxSize')}</label>
+        <input id="wl-form-max" class="form-input" bind:value={form.max_size} placeholder={$t('common.optional')} />
       </div>
     </div>
     <div class="flex gap-2 mb-1" style="align-items:center">
       <label class="form-label" style="margin:0;display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-        <input type="checkbox" bind:checked={form.notify_enabled} /> Notify on new results
+        <input type="checkbox" bind:checked={form.notify_enabled} /> {$t('preset.notify')}
       </label>
       <label class="form-label" style="margin:0;display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-        <input type="checkbox" bind:checked={form.auto_enqueue} /> Auto-enqueue
+        <input type="checkbox" bind:checked={form.auto_enqueue} /> {$t('preset.autoEnqueue')}
       </label>
       <label class="form-label" style="margin:0;display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-        <input type="checkbox" bind:checked={form.enabled} /> Enabled
+        <input type="checkbox" bind:checked={form.enabled} /> {$t('common.enabled')}
       </label>
     </div>
     <div class="btn-group">
-      <button class="btn btn-primary" onclick={save}>{editingId ? 'Update' : 'Create'}</button>
-      {#if editingId}<button class="btn btn-ghost" onclick={resetForm}>Cancel</button>{/if}
+      <button class="btn btn-primary" onclick={save}>{editingId ? $t('common.update') : $t('common.create')}</button>
+      {#if editingId}<button class="btn btn-ghost" onclick={resetForm}>{$t('common.cancel')}</button>{/if}
     </div>
   </div>
 
   <div class="card">
-    <div class="card-header"><span class="card-title">Active Watchlists ({$watchlists.length})</span>
+    <div class="card-header"><span class="card-title">{$t('wl.activeN', { n: $watchlists.length })}</span>
       <div style="position:relative">
-        <button class="btn btn-sm btn-ghost" onclick={(e) => { e.stopPropagation(); mainShowColumnPicker = !mainShowColumnPicker; }}>⚙️ Columns</button>
+        <button class="btn btn-sm btn-ghost" onclick={(e) => { e.stopPropagation(); mainShowColumnPicker = !mainShowColumnPicker; }}>{$t('search.columns')}</button>
         {#if mainShowColumnPicker}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="column-picker" role="menu" tabindex="-1" style="right:0;min-width:160px" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') mainShowColumnPicker = false; }}>
             {#each Object.keys(mainColumnVis) as col}
               <label class="column-picker-item">
                 <input type="checkbox" checked={mainColumnVis[col]} onchange={() => toggleMainColumn(col)} />
-                <span>{MAIN_COL_LABELS[col] || col}</span>
+                <span>{$t(MAIN_COL_LABELS[col])}</span>
               </label>
             {/each}
             <div class="column-picker-separator"></div>
-            <button class="column-picker-item column-picker-action" onclick={(e) => { mainAutoFitAllColumns(e); mainShowColumnPicker = false; }}>📐 Auto-fit all</button>
-            <button class="column-picker-item column-picker-action" onclick={() => { mainResetColumnWidths(); mainShowColumnPicker = false; }}>↺ Reset defaults</button>
+            <button class="column-picker-item column-picker-action" onclick={(e) => { mainAutoFitAllColumns(e); mainShowColumnPicker = false; }}>{$t('search.autoFit')}</button>
+            <button class="column-picker-item column-picker-action" onclick={() => { mainResetColumnWidths(); mainShowColumnPicker = false; }}>{$t('search.resetDefaults')}</button>
           </div>
         {/if}
       </div>
@@ -440,32 +442,32 @@
       <div class="table-container">
         <table style="table-layout:fixed;width:100%" bind:this={mainTable}>
           <thead><tr>
-            {#if mainColumnVis.name}<th role="button" tabindex="0" onclick={() => toggleSort('name')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('name'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.name}px;position:relative">Name{sortArrow('name')}
+            {#if mainColumnVis.name}<th role="button" tabindex="0" onclick={() => toggleSort('name')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('name'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.name}px;position:relative">{$t('common.name')}{sortArrow('name')}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div class="resize-handle" role="separator" onmousedown={(e) => mainStartResize(e, 'name')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); mainAutoFitColumn(e, 'name'); }}></div>
             </th>{/if}
-            {#if mainColumnVis.query}<th role="button" tabindex="0" onclick={() => toggleSort('query')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('query'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.query}px;position:relative">Query{sortArrow('query')}
+            {#if mainColumnVis.query}<th role="button" tabindex="0" onclick={() => toggleSort('query')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('query'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.query}px;position:relative">{$t('common.query')}{sortArrow('query')}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div class="resize-handle" role="separator" onmousedown={(e) => mainStartResize(e, 'query')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); mainAutoFitColumn(e, 'query'); }}></div>
             </th>{/if}
-            {#if mainColumnVis.interval}<th role="button" tabindex="0" onclick={() => toggleSort('interval')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('interval'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.interval}px;position:relative">Interval{sortArrow('interval')}
+            {#if mainColumnVis.interval}<th role="button" tabindex="0" onclick={() => toggleSort('interval')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('interval'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.interval}px;position:relative">{$t('wl.interval')}{sortArrow('interval')}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div class="resize-handle" role="separator" onmousedown={(e) => mainStartResize(e, 'interval')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); mainAutoFitColumn(e, 'interval'); }}></div>
             </th>{/if}
-            {#if mainColumnVis.last_run}<th role="button" tabindex="0" onclick={() => toggleSort('last_run')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('last_run'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.last_run}px;position:relative">Last Run{sortArrow('last_run')}
+            {#if mainColumnVis.last_run}<th role="button" tabindex="0" onclick={() => toggleSort('last_run')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('last_run'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.last_run}px;position:relative">{$t('wl.lastRun')}{sortArrow('last_run')}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div class="resize-handle" role="separator" onmousedown={(e) => mainStartResize(e, 'last_run')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); mainAutoFitColumn(e, 'last_run'); }}></div>
             </th>{/if}
-            {#if mainColumnVis.new}<th role="button" tabindex="0" onclick={() => toggleSort('new')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('new'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.new}px;position:relative">New{sortArrow('new')}
+            {#if mainColumnVis.new}<th role="button" tabindex="0" onclick={() => toggleSort('new')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('new'); }} style="cursor:pointer;user-select:none;width:{mainColumnWidths.new}px;position:relative">{$t('wl.new')}{sortArrow('new')}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div class="resize-handle" role="separator" onmousedown={(e) => mainStartResize(e, 'new')} onclick={(e) => e.stopPropagation()} ondblclick={(e) => { e.stopPropagation(); mainAutoFitColumn(e, 'new'); }}></div>
             </th>{/if}
-            {#if mainColumnVis.actions}<th style="width:{mainColumnWidths.actions}px;position:relative">Actions
+            {#if mainColumnVis.actions}<th style="width:{mainColumnWidths.actions}px;position:relative">{$t('common.actions')}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div class="resize-handle" role="separator" onmousedown={(e) => mainStartResize(e, 'actions')} ondblclick={(e) => { e.stopPropagation(); mainAutoFitColumn(e, 'actions'); }}></div>
@@ -475,15 +477,15 @@
             {#each sortedWatchlists as w}
               <tr>
                 {#if mainColumnVis.name}<td><strong>{w.name}</strong></td>{/if}
-                {#if mainColumnVis.query}<td><span class="text-sm" role="button" tabindex="0" onclick={() => goToSearch(w)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goToSearch(w); } }} style="font-family:monospace;background:var(--bg-tertiary);padding:0.1rem 0.3rem;border-radius:4px;cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px" title="Click to search">{w.query}</span></td>{/if}
+                {#if mainColumnVis.query}<td><span class="text-sm" role="button" tabindex="0" onclick={() => goToSearch(w)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goToSearch(w); } }} style="font-family:monospace;background:var(--bg-tertiary);padding:0.1rem 0.3rem;border-radius:4px;cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px"                  title={$t('wl.clickToSearch')}>{w.query}</span></td>{/if}
                 {#if mainColumnVis.interval}<td class="text-sm">{w.interval_minutes || 60}m</td>{/if}
-                {#if mainColumnVis.last_run}<td class="text-sm text-muted">{w.last_checked_at ? new Date(w.last_checked_at).toLocaleString() : 'never'}</td>{/if}
-                {#if mainColumnVis.new}<td class="text-sm" role="button" tabindex="0" onclick={() => (w.last_results?.length || 0) > 0 && openResultsModal(w)} onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && (w.last_results?.length || 0) > 0) { e.preventDefault(); openResultsModal(w); } }} style="cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px" title="Click to view results">{w.last_results?.length || 0}</td>{/if}
+                {#if mainColumnVis.last_run}<td class="text-sm text-muted">{w.last_checked_at ? new Date(w.last_checked_at).toLocaleString() : $t('wl.never')}</td>{/if}
+                {#if mainColumnVis.new}<td class="text-sm" role="button" tabindex="0" onclick={() => (w.last_results?.length || 0) > 0 && openResultsModal(w)} onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && (w.last_results?.length || 0) > 0) { e.preventDefault(); openResultsModal(w); } }} style="cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px" title={$t('wl.clickToView')}>{w.last_results?.length || 0}</td>{/if}
                 {#if mainColumnVis.actions}<td>
                   <div class="btn-group">
-                    <button class="btn btn-sm btn-primary" onclick={() => runWatchlist(w.id)} title="Run now">▶️</button>
+                    <button class="btn btn-sm btn-primary" onclick={() => runWatchlist(w.id)} title={$t('wl.runNow')}>▶️</button>
                     {#if (w.last_results?.length || 0) > 0}
-                      <button class="btn btn-sm btn-ghost" onclick={() => openResultsModal(w)} title="Results">📋</button>
+                      <button class="btn btn-sm btn-ghost" onclick={() => openResultsModal(w)} title={$t('wl.results')}>📋</button>
                     {/if}
                     <button class="btn btn-sm btn-ghost" onclick={() => startEdit(w)}>✏️</button>
                     <button class="btn btn-sm btn-ghost" onclick={() => remove(w.id)}>🗑️</button>
@@ -496,8 +498,8 @@
       </div>
     {:else}
       <div class="empty-state">
-        <div class="empty-state-text">No watchlists configured</div>
-        <div class="empty-state-sub">Watchlists periodically search for new packs matching your criteria</div>
+        <div class="empty-state-text">{$t('wl.noWatchlists')}</div>
+        <div class="empty-state-sub">{$t('wl.noWatchlistsSub')}</div>
       </div>
     {/if}
   </div>

@@ -246,27 +246,12 @@ func (a *Aggregator) runWatchlistSafely(wl store.Watchlist) {
 		a.log.Infof("watchlist %q: found %d new packs (enqueued %d)",
 			wl.Name, newPacks, enqueued)
 
-		// Notify via SSE about new enqueued downloads (respect notify_enabled).
-		if enqueued > 0 && wl.AutoEnqueue && wl.NotifyEnabled {
-			a.notifyWatchlistResults(wl.Name, result.NewPacks)
-		}
-
 		// External notification (webhook, etc.) is now handled in RunWatchlist to cover
 		// both scheduler-triggered and API-triggered runs — do NOT call it here to avoid double invocation.
 		// (Scheduler: runWatchlistSafely → RunWatchlist → callback. API: RunWatchlist → callback directly.)
 	} else {
 		a.log.Debugf("watchlist %q: no changes since last run", wl.Name)
 	}
-}
-
-// notifyWatchlistResults sends an SSE event for watchlist new results.
-// This is a placeholder — the actual SSE notification is handled by the
-// pubsub/broadcaster system if connected.
-func (a *Aggregator) notifyWatchlistResults(watchlistName string, packs []*entities.XDCCPack) {
-	// This would typically emit a pubsub event that the SSE handler
-	// picks up to notify connected web clients. For now, just log.
-	a.log.Infof("watchlist %q: %d new packs found — notification sent",
-		watchlistName, len(packs))
 }
 
 // cleanupStaleEntries removes cache entries beyond stale TTL.

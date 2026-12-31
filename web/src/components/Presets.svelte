@@ -3,6 +3,8 @@
   import { presets, watchlists, addToast, navigateToSearch } from '../lib/stores.js';
   import { PresetsAPI, WatchlistsAPI } from '../lib/api.js';
   import { normalizeSize, createEditFormFocuser } from '../lib/utils.js';
+  import { t } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
   import Modal from './Modal.svelte';
 
 
@@ -42,7 +44,7 @@
   }
 
   async function save() {
-    if (!form.name.trim()) return addToast('Enter a name', 'warning');
+    if (!form.name.trim()) return addToast(get(t)('preset.enterName'), 'warning');
     const payload = {
       name: form.name.trim(),
       query: form.query.trim(),
@@ -53,10 +55,10 @@
     try {
       if (editingId) {
         await PresetsAPI.update(editingId, payload);
-        addToast('Preset updated', 'success');
+        addToast(get(t)('preset.updated'), 'success');
       } else {
         await PresetsAPI.create(payload);
-        addToast('Preset created', 'success');
+        addToast(get(t)('preset.created'), 'success');
       }
       resetForm();
       await load();
@@ -64,13 +66,13 @@
   }
 
   async function remove(id) {
-    try { await PresetsAPI.remove(id); addToast('Preset removed', 'info'); await load(); }
+    try { await PresetsAPI.remove(id); addToast(get(t)('preset.removed'), 'info'); await load(); }
     catch (e) { addToast(e.message, 'error'); }
   }
 
   async function applyPreset(preset) {
     navigateToSearch(preset.query, normalizeSize(preset.min_size), normalizeSize(preset.max_size));
-    addToast('Preset applied to search', 'success');
+    addToast(get(t)('preset.applied'), 'success');
   }
 
   async function loadWatchlists() {
@@ -97,7 +99,7 @@
     const trimmedName = name?.trim();
     const trimmedQuery = query?.trim();
     if (!trimmedName || !trimmedQuery) {
-      addToast('Name and query are required', 'warning');
+      addToast(get(t)('preset.nameQueryRequired'), 'warning');
       return;
     }
     try {
@@ -112,7 +114,7 @@
         auto_enqueue,
         enabled,
       });
-      addToast(`Watchlist "${trimmedName}" created from preset`, 'success');
+      addToast(get(t)('preset.wlCreated', { name: trimmedName }), 'success');
       showWlModal = false;
       await loadWatchlists();
     } catch (e) {
@@ -121,43 +123,43 @@
   }
 </script>
 
-<Modal title={`Create Watchlist from "${wlPreset?.name || ''}"`} visible={showWlModal} on:close={() => showWlModal = false}>
+<Modal title={$t('preset.wlModalTitle', { name: wlPreset?.name || '' })} visible={showWlModal} on:close={() => showWlModal = false}>
   <div class="form-group">
-    <label class="form-label" for="wl-modal-name">Name</label>
+    <label class="form-label" for="wl-modal-name">{$t('common.name')}</label>
     <input id="wl-modal-name" class="form-input" bind:value={wlForm.name} placeholder="e.g. Ubuntu ISOs Monitor" />
   </div>
   <div class="form-group">
-    <label class="form-label" for="wl-modal-query">Query</label>
+    <label class="form-label" for="wl-modal-query">{$t('common.query')}</label>
     <input id="wl-modal-query" class="form-input" bind:value={wlForm.query} placeholder="e.g. Ubuntu 24.04" />
   </div>
   <div class="form-row">
     <div class="form-group">
-      <label class="form-label" for="wl-modal-interval">Interval (minutes)</label>
+      <label class="form-label" for="wl-modal-interval">{$t('preset.interval')}</label>
       <input id="wl-modal-interval" class="form-input" type="number" min="5" bind:value={wlForm.interval_minutes} />
     </div>
     <div class="form-group">
-      <label class="form-label" for="wl-modal-min">Min Size</label>
-      <input id="wl-modal-min" class="form-input" bind:value={wlForm.min_size} placeholder="optional" />
+      <label class="form-label" for="wl-modal-min">{$t('common.minSize')}</label>
+      <input id="wl-modal-min" class="form-input" bind:value={wlForm.min_size} placeholder={$t('common.optional')} />
     </div>
     <div class="form-group">
-      <label class="form-label" for="wl-modal-max">Max Size</label>
-      <input id="wl-modal-max" class="form-input" bind:value={wlForm.max_size} placeholder="optional" />
+      <label class="form-label" for="wl-modal-max">{$t('common.maxSize')}</label>
+      <input id="wl-modal-max" class="form-input" bind:value={wlForm.max_size} placeholder={$t('common.optional')} />
     </div>
   </div>
   <div class="flex gap-2 mb-1" style="align-items:center">
     <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-      <input type="checkbox" bind:checked={wlForm.notify_enabled} /> Notify on new results
+      <input type="checkbox" bind:checked={wlForm.notify_enabled} /> {$t('preset.notify')}
     </label>
     <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-      <input type="checkbox" bind:checked={wlForm.auto_enqueue} /> Auto-enqueue
+      <input type="checkbox" bind:checked={wlForm.auto_enqueue} /> {$t('preset.autoEnqueue')}
     </label>
     <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-      <input type="checkbox" bind:checked={wlForm.enabled} /> Enabled
+      <input type="checkbox" bind:checked={wlForm.enabled} /> {$t('common.enabled')}
     </label>
   </div>
   <div class="modal-actions">
-    <button class="btn btn-ghost" onclick={() => showWlModal = false}>Cancel</button>
-    <button class="btn btn-primary" onclick={createWatchlistFromModal}>Create Watchlist</button>
+    <button class="btn btn-ghost" onclick={() => showWlModal = false}>{$t('common.cancel')}</button>
+    <button class="btn btn-primary" onclick={createWatchlistFromModal}>{$t('preset.createWatchlist')}</button>
   </div>
 </Modal>
 
@@ -166,38 +168,38 @@
 {:else}
   <div class="card mb-2" class:card-highlight={formHighlight} bind:this={formCard}>
     <div class="card-header">
-      <span class="card-title">{editingId ? 'Edit Preset' : 'Create Preset'}</span>
+      <span class="card-title">{editingId ? $t('preset.editTitle') : $t('preset.createTitle')}</span>
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label" for="preset-name">Name</label>
+        <label class="form-label" for="preset-name">{$t('common.name')}</label>
         <input id="preset-name" class="form-input" bind:value={form.name} placeholder="e.g. Ubuntu ISOs" />
       </div>
       <div class="form-group">
-        <label class="form-label" for="preset-query">Query</label>
+        <label class="form-label" for="preset-query">{$t('common.query')}</label>
         <input id="preset-query" class="form-input" bind:value={form.query} bind:this={queryInput} placeholder="e.g. Ubuntu 24.04" />
       </div>
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label" for="preset-min">Min Size</label>
-        <input id="preset-min" class="form-input" bind:value={form.min_size} placeholder="optional" />
+        <label class="form-label" for="preset-min">{$t('common.minSize')}</label>
+        <input id="preset-min" class="form-input" bind:value={form.min_size} placeholder={$t('common.optional')} />
       </div>
       <div class="form-group">
-        <label class="form-label" for="preset-max">Max Size</label>
-        <input id="preset-max" class="form-input" bind:value={form.max_size} placeholder="optional" />
+        <label class="form-label" for="preset-max">{$t('common.maxSize')}</label>
+        <input id="preset-max" class="form-input" bind:value={form.max_size} placeholder={$t('common.optional')} />
       </div>
     </div>
     <div class="btn-group">
-      <button class="btn btn-primary" onclick={save}>{editingId ? 'Update' : 'Create'}</button>
-      {#if editingId}<button class="btn btn-ghost" onclick={resetForm}>Cancel</button>{/if}
+      <button class="btn btn-primary" onclick={save}>{editingId ? $t('common.update') : $t('common.create')}</button>
+      {#if editingId}<button class="btn btn-ghost" onclick={resetForm}>{$t('common.cancel')}</button>{/if}
     </div>
   </div>
 
   {#if $presets.length > 0}
     <div class="table-container">
       <table>
-        <thead><tr><th>Name</th><th>Query</th><th>Filters</th><th>Actions</th></tr></thead>
+        <thead><tr><th>{$t('common.name')}</th><th>{$t('common.query')}</th><th>{$t('preset.filters')}</th><th>{$t('common.actions')}</th></tr></thead>
         <tbody>
           {#each $presets as p}
             <tr>
@@ -206,13 +208,13 @@
               <td class="text-sm text-muted">
                 {#if p.min_size}≥{p.min_size}{/if}
                 {#if p.max_size} ≤{p.max_size}{/if}
-                {#if !p.min_size && !p.max_size}none{/if}
+                {#if !p.min_size && !p.max_size}{$t('common.none')}{/if}
               </td>
               <td>
                 <div class="btn-group">
-                  <button class="btn btn-sm btn-primary" onclick={() => applyPreset(p)}>🔍 Search</button>
+                  <button class="btn btn-sm btn-primary" onclick={() => applyPreset(p)}>{$t('preset.wlSearch')}</button>
                   <button class="btn btn-sm btn-ghost" onclick={() => startEdit(p)}>✏️</button>
-                  <button class="btn btn-sm btn-ghost" onclick={() => openWlModal(p)} title="Create watchlist from preset">👁️</button>
+                  <button class="btn btn-sm btn-ghost" onclick={() => openWlModal(p)} title={$t('preset.wlFromPreset')}>👁️</button>
                   <button class="btn btn-sm btn-ghost" onclick={() => remove(p.id)}>🗑️</button>
                 </div>
               </td>
@@ -223,8 +225,8 @@
     </div>
   {:else}
     <div class="empty-state">
-      <div class="empty-state-text">No presets yet</div>
-      <div class="empty-state-sub">Create search presets to quickly search for common queries</div>
+      <div class="empty-state-text">{$t('preset.noPresets')}</div>
+      <div class="empty-state-sub">{$t('preset.noPresetsSub')}</div>
     </div>
   {/if}
 {/if}

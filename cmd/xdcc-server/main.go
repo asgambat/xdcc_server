@@ -206,12 +206,15 @@ func runServer(configPath, dbPath string, pprof bool) error {
 		srvLogger.Debugf("notifier: no providers configured, skipping")
 	}
 
-	// Wire watchlist new-results callback to notifier (handles ntfy/pushover/webhook
-	// for watchlist_new_results events). Safe to call even if notifMgr is nil or
-	// has no providers — notifier.Manager.NotifyWatchlistResults checks internally.
-	if notifMgr != nil {
-		searchAgg.SetOnWatchlistResults(notifMgr.NotifyWatchlistResults)
-	}
+	// Wire watchlist new-results callback to both SSE hub and external notifier.
+	// The wrapper function publishes to SSE (real-time web UI updates) and then
+	// calls the notifier for external notifications (ntfy/pushover/webhook).
+	searchAgg.SetOnWatchlistResults(func(name string, newPacks, enqueued int, query string) {
+		eventBridge.PublishWatchlistResults(name, newPacks, enqueued, query)
+		if notifMgr != nil {
+			notifMgr.NotifyWatchlistResults(name, newPacks, enqueued, query)
+		}
+	})
 
 	// ── Generate or load admin token ─────────────────────────────────────
 	adminToken := cfg.Security.AdminToken

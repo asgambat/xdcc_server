@@ -4,6 +4,8 @@
   import { DownloadsAPI, ServersAPI } from '../lib/api.js';
   import { formatBytes, formatSpeed, formatETA, statusBadge, debounce } from '../lib/utils.js';
   import { addToast } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
   import DownloadTable from './DownloadTable.svelte';
   import Modal from './Modal.svelte';
 
@@ -134,22 +136,39 @@
 
   async function bulkDeleteHistory() {
     const ids = Array.from(selectedHistoryIDs);
-    if (!ids.length) return addToast('No history items selected', 'warning');
-    if (!window.confirm(`Delete ${ids.length} selected history items? This cannot be undone.`)) return;
+    if (!ids.length) return addToast(get(t)('dl.noHistorySelected'), 'warning');
+    if (!window.confirm(get(t)('dl.deleteSelectedConfirm', { n: ids.length }))) return;
     try {
       const result = await DownloadsAPI.bulk(ids, 'remove');
       const success = Object.values(result || {}).filter(v => v === 'success').length;
-      addToast(`Deleted ${success}/${ids.length} items`, 'success');
+      addToast(get(t)('dl.deletedN', { n: success, m: ids.length }), 'success');
       selectedHistoryIDs = new Set();
       await loadHistoryPage(historyData.page);
     } catch (e) { addToast(e.message, 'error'); }
+  }
+
+  // Bulk retry from history: the /downloads/bulk endpoint only supports
+  // pause/resume/remove, so retry each selected item via the single-item
+  // endpoint and reload the page (retried items move back to the queue).
+  async function bulkRetryHistory() {
+    const ids = Array.from(selectedHistoryIDs);
+    if (!ids.length) return addToast(get(t)('dl.noHistorySelected'), 'warning');
+    let ok = 0, failed = 0;
+    const results = await Promise.allSettled(ids.map(id => DownloadsAPI.retry(id)));
+    for (const r of results) {
+      if (r.status === 'fulfilled') ok++; else failed++;
+    }
+    if (ok > 0) addToast(get(t)('dl.retryingN', { n: ok, m: ids.length }), 'success');
+    if (failed > 0) addToast(get(t)('dl.retriesFailed', { n: failed }), 'error');
+    selectedHistoryIDs = new Set();
+    await loadHistoryPage(historyData.page);
   }
 
   async function deleteAllHistory() {
     showDeleteAllConfirm = false;
     try {
       const resp = await DownloadsAPI.deleteAllHistory();
-      addToast(`Deleted ${resp.deleted || 0} history items`, 'success');
+      addToast(get(t)('dl.deletedHistoryN', { n: resp.deleted || 0 }), 'success');
       await loadHistoryPage(1);
     } catch (e) { addToast(e.message, 'error'); }
   }
@@ -172,20 +191,20 @@
 
   async function bulkAction(action) {
     const ids = Array.from($selectedDownloads);
-    if (!ids.length) return addToast('No downloads selected', 'warning');
+    if (!ids.length) return addToast(get(t)('dl.noDownloadsSelected'), 'warning');
     try {
       const result = await DownloadsAPI.bulk(ids, action);
       const success = Object.values(result || {}).filter(v => v === 'success').length;
-      addToast(`${action}: ${success}/${ids.length} succeeded`, 'success');
+      addToast(get(t)('dl.bulkResult', { action, n: success, m: ids.length }), 'success');
       selectedDownloads.set(new Set());
       await refresh();
     } catch (e) { addToast(e.message, 'error'); }
   }
 
-  async function pauseDownload(id) { try { await DownloadsAPI.pause(id); addToast('Paused', 'info'); await refresh(); } catch (e) { addToast(e.message, 'error'); } }
-  async function resumeDownload(id) { try { await DownloadsAPI.resume(id); addToast('Resumed', 'success'); await refresh(); } catch (e) { addToast(e.message, 'error'); } }
-  async function retryDownload(id) { try { await DownloadsAPI.retry(id); addToast('Retrying', 'info'); await refresh(); if (activeTab === 'history') await loadHistoryPage(historyData.page); } catch (e) { addToast(e.message, 'error'); } }
-  async function removeDownload(id) { try { await DownloadsAPI.remove(id); addToast('Removed', 'info'); await refresh(); if (activeTab === 'history') await loadHistoryPage(historyData.page); } catch (e) { addToast(e.message, 'error'); } }
+  async function pauseDownload(id) { try { await DownloadsAPI.pause(id); addToast(get(t)('dl.paused'), 'info'); await refresh(); } catch (e) { addToast(e.message, 'error'); } }
+  async function resumeDownload(id) { try { await DownloadsAPI.resume(id); addToast(get(t)('dl.resumed'), 'success'); await refresh(); } catch (e) { addToast(e.message, 'error'); } }
+  async function retryDownload(id) { try { await DownloadsAPI.retry(id); addToast(get(t)('dl.retrying'), 'info'); await refresh(); if (activeTab === 'history') await loadHistoryPage(historyData.page); } catch (e) { addToast(e.message, 'error'); } }
+  async function removeDownload(id) { try { await DownloadsAPI.remove(id); addToast(get(t)('dl.removed'), 'info'); await refresh(); if (activeTab === 'history') await loadHistoryPage(historyData.page); } catch (e) { addToast(e.message, 'error'); } }
 
   // --- Confirmation modal for pause / cancel in the Active tab ---
   let confirmModal = $state(null); // { title, message, confirmLabel, onConfirm }
@@ -195,9 +214,9 @@
 
   function requestPause(id) {
     openConfirmModal({
-      title: 'Pause download?',
-      message: 'This will pause the download. You can resume it later from the Active tab.',
-      confirmLabel: 'Pause',
+      title: get(t)('dl.pauseTitle'),
+      message: get(t)('dl.pauseMsg'),
+      confirmLabel: get(t)('common.pause'),
       confirmClass: 'btn-warning',
       onConfirm: () => { closeConfirmModal(); pauseDownload(id); }
     });
@@ -205,9 +224,9 @@
 
   function requestRemove(id) {
     openConfirmModal({
-      title: 'Cancel download?',
-      message: 'This will cancel and remove the download. This action cannot be undone.',
-      confirmLabel: 'Cancel download',
+      title: get(t)('dl.cancelTitle'),
+      message: get(t)('dl.cancelMsg'),
+      confirmLabel: get(t)('dl.cancelDownload'),
       confirmClass: 'btn-danger',
       onConfirm: () => { closeConfirmModal(); removeDownload(id); }
     });
@@ -215,20 +234,20 @@
 
   async function pauseAll() {
     const ids = $downloads.filter(d => d.status === 'downloading' || d.status === 'queued').map(d => d.id);
-    if (ids.length === 0) return addToast('No downloads to pause', 'warning');
+    if (ids.length === 0) return addToast(get(t)('dl.noDownloadsToPause'), 'warning');
     try {
       await DownloadsAPI.bulk(ids, 'pause');
-      addToast(`Paused ${ids.length} downloads`, 'success');
+      addToast(get(t)('dash.pausedN', { n: ids.length }), 'success');
       await refresh();
     } catch (e) { addToast(e.message, 'error'); }
   }
 
   async function resumeAll() {
     const ids = $downloads.filter(d => d.status === 'paused').map(d => d.id);
-    if (ids.length === 0) return addToast('No paused downloads to resume', 'warning');
+    if (ids.length === 0) return addToast(get(t)('dl.noPausedToResume'), 'warning');
     try {
       await DownloadsAPI.bulk(ids, 'resume');
-      addToast(`Resumed ${ids.length} downloads`, 'success');
+      addToast(get(t)('dl.resumedN', { n: ids.length }), 'success');
       await refresh();
     } catch (e) { addToast(e.message, 'error'); }
   }
@@ -237,15 +256,29 @@
     const idx = $downloads.findIndex(d => d.id === id);
     if (idx <= 0) return;
     const prev = $downloads[idx - 1];
-    try { await DownloadsAPI.position(id, prev.priority + 1); addToast('Moved up', 'success'); await refresh(); }
+    try { await DownloadsAPI.position(id, prev.priority + 1); addToast(get(t)('dl.movedUp'), 'success'); await refresh(); }
     catch (e) { addToast(e.message, 'error'); }
   }
   async function moveDown(id) {
     const idx = $downloads.findIndex(d => d.id === id);
     if (idx < 0 || idx >= $downloads.length - 1) return;
     const next = $downloads[idx + 1];
-    try { await DownloadsAPI.position(id, Math.max(1, next.priority - 1)); addToast('Moved down', 'success'); await refresh(); }
+    try { await DownloadsAPI.position(id, Math.max(1, next.priority - 1)); addToast(get(t)('dl.movedDown'), 'success'); await refresh(); }
     catch (e) { addToast(e.message, 'error'); }
+  }
+
+  // Drag & drop: atomically swap the priorities of the dragged item and the
+  // drop target via a single transactional endpoint (one DB transaction).
+  async function moveTo(id, targetId) {
+    if (id === targetId) return;
+    const dragged = $downloads.find(d => d.id === id);
+    const target = $downloads.find(d => d.id === targetId);
+    if (!dragged || !target) return;
+    try {
+      await DownloadsAPI.swap(id, targetId);
+      addToast(get(t)('dl.moved'), 'success');
+      await refresh();
+    } catch (e) { addToast(e.message, 'error'); }
   }
 
   // ---- Manual Download Modal ----
@@ -283,14 +316,14 @@
   }
 
   async function submitManualDownload() {
-    if (!manualServerId) return addToast('Select a server', 'warning');
-    if (!manualBotname.trim()) return addToast('Bot name is required', 'warning');
+    if (!manualServerId) return addToast(get(t)('dl.selectServerToast'), 'warning');
+    if (!manualBotname.trim()) return addToast(get(t)('dl.botRequiredToast'), 'warning');
     const packNum = parseInt(manualPackNumber, 10);
-    if (isNaN(packNum) || packNum <= 0) return addToast('Pack number must be a positive number', 'warning');
+    if (isNaN(packNum) || packNum <= 0) return addToast(get(t)('dl.packRequiredToast'), 'warning');
 
     const packMessage = `xdcc send #${packNum}`;
     const server = manualServers.find(s => s.id === manualServerId);
-    if (!server) return addToast('Selected server not found', 'error');
+    if (!server) return addToast(get(t)('dl.selectedServerNotFound'), 'error');
 
     try {
       await DownloadsAPI.enqueue({
@@ -301,7 +334,7 @@
         filename:       '',
         file_size:      0,
       });
-      addToast('Download enqueued', 'success');
+      addToast(get(t)('dl.enqueued'), 'success');
       closeManualModal();
       await refresh();
     } catch (e) { addToast(e.message, 'error'); }
@@ -312,79 +345,80 @@
   <div class="spinner"></div>
 {:else}
   <div class="tab-bar mb-2" style="display:flex; gap:0.5rem; border-bottom:1px solid var(--border-color); padding-bottom:0.5rem;">
-    <button class="btn btn-sm" class:btn-primary={activeTab === 'active'} onclick={() => switchTab('active')}>Active</button>
-    <button class="btn btn-sm" class:btn-primary={activeTab === 'history'} onclick={() => switchTab('history')}>History</button>
+    <button class="btn btn-sm" class:btn-primary={activeTab === 'active'} onclick={() => switchTab('active')}>{$t('dl.active')}</button>
+    <button class="btn btn-sm" class:btn-primary={activeTab === 'history'} onclick={() => switchTab('history')}>{$t('dl.history')}</button>
     <div style="flex:1"></div>
-    <button class="btn btn-sm btn-primary" onclick={openManualModal}>+ Manual Download</button>
+    <button class="btn btn-sm btn-primary" onclick={openManualModal}>{$t('dl.manualDownload')}</button>
   </div>
 
   {#if activeTab === 'active'}
     {#if $selectedDownloads.size > 0}
       <div class="flex gap-1 mb-2" style="align-items:center">
-        <span class="text-sm">{$selectedDownloads.size} selected</span>
-        <button class="btn btn-sm btn-warning" onclick={() => bulkAction('pause')}>Pause</button>
-        <button class="btn btn-sm btn-success" onclick={() => bulkAction('resume')}>Resume</button>
-        <button class="btn btn-sm btn-danger" onclick={() => bulkAction('remove')}>Remove</button>
-        <button class="btn btn-sm btn-ghost" onclick={() => selectedDownloads.set(new Set())}>Clear</button>
+        <span class="text-sm">{$t('dl.selectedN', { n: $selectedDownloads.size })}</span>
+        <button class="btn btn-sm btn-warning" onclick={() => bulkAction('pause')}>{$t('common.pause')}</button>
+        <button class="btn btn-sm btn-success" onclick={() => bulkAction('resume')}>{$t('common.resume')}</button>
+        <button class="btn btn-sm btn-danger" onclick={() => bulkAction('remove')}>{$t('common.remove')}</button>
+        <button class="btn btn-sm btn-ghost" onclick={() => selectedDownloads.set(new Set())}>{$t('common.clear')}</button>
       </div>
     {/if}
 
     {#if active.length + queued.length > 0 || paused.length > 0}
       <div class="flex gap-1 mb-2" style="align-items:center">
         {#if active.length + queued.length > 0}
-          <button class="btn btn-sm btn-warning" onclick={pauseAll}>⏸️ Pause All</button>
+          <button class="btn btn-sm btn-warning" onclick={pauseAll}>{$t('dl.pauseAll')}</button>
         {/if}
         {#if paused.length > 0}
-          <button class="btn btn-sm btn-success" onclick={resumeAll}>▶️ Resume All</button>
+          <button class="btn btn-sm btn-success" onclick={resumeAll}>{$t('dl.resumeAll')}</button>
         {/if}
       </div>
     {/if}
 
     {#if active.length > 0}
       <div class="card mb-2">
-        <div class="card-header"><span class="card-title">⬇️ Downloading ({active.length})</span></div>
+        <div class="card-header"><span class="card-title">{$t('dl.downloadingN', { n: active.length })}</span></div>
         <DownloadTable items={active} selectedDownloads={$selectedDownloads} {toggleDownload} {toggleSelectAll}
           {formatBytes} {formatSpeed} {formatETA} {statusBadge}
-          onPause={requestPause} onResume={resumeDownload} onRetry={retryDownload} onRemove={requestRemove} onMoveUp={moveUp} onMoveDown={moveDown} />
+          onPause={requestPause} onResume={resumeDownload} onRetry={retryDownload} onRemove={requestRemove} onMoveUp={moveUp} onMoveDown={moveDown} onMoveTo={moveTo} />
       </div>
     {/if}
 
     {#if paused.length > 0}
       <div class="card mb-2">
-        <div class="card-header"><span class="card-title">⏸️ Paused ({paused.length})</span></div>
+        <div class="card-header"><span class="card-title">{$t('dl.pausedN', { n: paused.length })}</span></div>
         <DownloadTable items={paused} selectedDownloads={$selectedDownloads} {toggleDownload} {toggleSelectAll}
           {formatBytes} {formatSpeed} {formatETA} {statusBadge}
-          onPause={requestPause} onResume={resumeDownload} onRetry={retryDownload} onRemove={requestRemove} onMoveUp={moveUp} onMoveDown={moveDown} />
+          onPause={requestPause} onResume={resumeDownload} onRetry={retryDownload} onRemove={requestRemove} onMoveUp={moveUp} onMoveDown={moveDown} onMoveTo={moveTo} />
       </div>
     {/if}
 
     {#if queued.length > 0}
       <div class="card mb-2">
-        <div class="card-header"><span class="card-title">📋 Queued ({queued.length})</span></div>
+        <div class="card-header"><span class="card-title">{$t('dl.queuedN', { n: queued.length })}</span></div>
         <DownloadTable items={queued} selectedDownloads={$selectedDownloads} {toggleDownload} {toggleSelectAll}
           {formatBytes} {formatSpeed} {formatETA} {statusBadge}
-          onPause={requestPause} onResume={resumeDownload} onRetry={retryDownload} onRemove={requestRemove} onMoveUp={moveUp} onMoveDown={moveDown} />
+          onPause={requestPause} onResume={resumeDownload} onRetry={retryDownload} onRemove={requestRemove} onMoveUp={moveUp} onMoveDown={moveDown} onMoveTo={moveTo} />
       </div>
     {/if}
 
     {#if active.length === 0 && queued.length === 0 && paused.length === 0}
       <div class="empty-state">
         <div class="empty-state-icon">🔍</div>
-        <div class="empty-state-text">Avvia una ricerca per trovare qualcosa da scaricare</div>
-        <button class="btn btn-primary mt-2" onclick={() => navigateTo('search')}>Search</button>
+        <div class="empty-state-text">{$t('dl.emptyActive')}</div>
+        <button class="btn btn-primary mt-2" onclick={() => navigateTo('search')}>{$t('dl.emptySearch')}</button>
       </div>
     {/if}
   {:else}
     <!-- History Tab -->
     <div class="card">
       <div class="card-header" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
-        <span class="card-title">📜 Download History ({historyData.total})</span>
-        <button class="btn btn-sm btn-danger" style="margin-left:auto" onclick={() => showDeleteAllConfirm = true} title="Delete all history">🗑️ Delete All</button>
+        <span class="card-title">{$t('dl.historyN', { n: historyData.total })}</span>
+        <button class="btn btn-sm btn-danger" style="margin-left:auto" onclick={() => showDeleteAllConfirm = true} title="Delete all history">{$t('dl.deleteAll')}</button>
         {#if selectedHistoryIDs.size > 0}
           <div class="flex gap-1" style="align-items:center; margin-left:auto;">
-            <span class="text-sm">{selectedHistoryIDs.size} selected</span>
-            <button class="btn btn-sm btn-danger" onclick={bulkDeleteHistory}>🗑️ Delete</button>
-            <button class="btn btn-sm btn-ghost" onclick={() => selectedHistoryIDs = new Set()}>Clear</button>
+            <span class="text-sm">{$t('dl.selectedN', { n: selectedHistoryIDs.size })}</span>
+            <button class="btn btn-sm btn-primary" onclick={bulkRetryHistory}>{$t('dl.retrySelected')}</button>
+            <button class="btn btn-sm btn-danger" onclick={bulkDeleteHistory}>{$t('dl.deleteSelected')}</button>
+            <button class="btn btn-sm btn-ghost" onclick={() => selectedHistoryIDs = new Set()}>{$t('common.clear')}</button>
           </div>
         {/if}
       </div>
@@ -392,10 +426,10 @@
       <!-- Filter bar -->
       <div class="history-filter-bar">
         <div class="history-filter-inputs">
-          <input class="form-input" bind:value={historyFilterName} placeholder="Filter by name..." oninput={debouncedLoadHistory} />
-          <input class="form-input" bind:value={historyFilterBot} placeholder="Filter by bot..." oninput={debouncedLoadHistory} />
-          <input class="form-input" type="number" min="0" bind:value={historyFilterMinMB} placeholder="Min MB" oninput={debouncedLoadHistory} />
-          <input class="form-input" type="number" min="0" bind:value={historyFilterMaxMB} placeholder="Max MB" oninput={debouncedLoadHistory} />
+          <input class="form-input" bind:value={historyFilterName} placeholder={$t('dl.filterName')} oninput={debouncedLoadHistory} />
+          <input class="form-input" bind:value={historyFilterBot} placeholder={$t('dl.filterBot')} oninput={debouncedLoadHistory} />
+          <input class="form-input" type="number" min="0" bind:value={historyFilterMinMB} placeholder={$t('dl.minMB')} oninput={debouncedLoadHistory} />
+          <input class="form-input" type="number" min="0" bind:value={historyFilterMaxMB} placeholder={$t('dl.maxMB')} oninput={debouncedLoadHistory} />
           <input class="form-input" type="date" bind:value={historyFilterDateFrom} onchange={() => loadHistoryPage(1)} />
           <input class="form-input" type="date" bind:value={historyFilterDateTo} onchange={() => loadHistoryPage(1)} />
           <div class="status-toggles">
@@ -414,7 +448,7 @@
           </div>
         </div>
         {#if historyFilterName || historyFilterBot || historyFilterMinMB || historyFilterMaxMB || historyFilterDateFrom || historyFilterDateTo || historyFilterStatus.length !== 3}
-          <button class="btn btn-sm btn-ghost" onclick={clearHistoryFilters}>✕ Clear filters</button>
+          <button class="btn btn-sm btn-ghost" onclick={clearHistoryFilters}>{$t('dl.clearFilters')}</button>
         {/if}
       </div>
 
@@ -428,12 +462,13 @@
                 <th class="checkbox-cell">
                   <input type="checkbox" onchange={toggleSelectAllHistory} checked={isAllHistorySelected()} />
                 </th>
-                <th>File</th>
-                <th>Bot</th>
-                <th>Status</th>
-                <th>Size</th>
-                <th>Date</th>
-                <th>Actions</th>
+                <th>{$t('common.file')}</th>
+                <th>{$t('common.bot')}</th>
+                <th>{$t('common.status')}</th>
+                <th class="hide-mobile">{$t('common.error')}</th>
+                <th>{$t('common.size')}</th>
+                <th>{$t('common.date')}</th>
+                <th>{$t('common.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -442,15 +477,22 @@
                   <td class="checkbox-cell">
                     <input type="checkbox" checked={selectedHistoryIDs.has(d.id)} onchange={() => toggleHistorySelection(d.id)} />
                   </td>
-                  <td class="truncate" style="max-width:200px" title={d.filename}>{d.filename || 'Unknown'}</td>
+                  <td class="truncate" style="max-width:200px" title={d.filename}>{d.filename || $t('common.unknown')}</td>
                   <td>{d.bot || '—'}</td>
                   <td><span class="badge badge-{statusBadge(d.status).cls}"><span class="badge-dot"></span>{d.status}</span></td>
+                  <td class="hide-mobile">
+                    {#if d.status === 'failed' && d.error_message}
+                      <span class="truncate error-cell" title={d.error_message}>{d.error_message}</span>
+                    {:else}
+                      <span class="text-muted">—</span>
+                    {/if}
+                  </td>
                   <td class="text-sm">{formatBytes(d.file_size)}</td>
                   <td class="text-sm">{new Date(d.completed_at || d.created_at).toLocaleDateString()}</td>
                   <td>
                     <div class="btn-group">
-                      <button class="btn btn-sm btn-primary" onclick={() => retryDownload(d.id)} title="Retry">🔄</button>
-                      <button class="btn btn-sm btn-ghost" onclick={() => removeDownload(d.id)} title="Remove">🗑️</button>
+                      <button class="btn btn-sm btn-primary" onclick={() => retryDownload(d.id)} title={$t('common.retry')}>🔄</button>
+                      <button class="btn btn-sm btn-ghost" onclick={() => removeDownload(d.id)} title={$t('common.remove')}>🗑️</button>
                     </div>
                   </td>
                 </tr>
@@ -460,19 +502,19 @@
         </div>
         {#if totalPages() > 1}
           <div class="flex gap-1 mt-2" style="justify-content:center; align-items:center;">
-            <button class="btn btn-sm btn-ghost" disabled={historyData.page <= 1} onclick={() => loadHistoryPage(historyData.page - 1)}>← Prev</button>
-            <span class="text-sm">Page {historyData.page} of {totalPages()}</span>
-            <button class="btn btn-sm btn-ghost" disabled={historyData.page >= totalPages()} onclick={() => loadHistoryPage(historyData.page + 1)}>Next →</button>
+            <button class="btn btn-sm btn-ghost" disabled={historyData.page <= 1} onclick={() => loadHistoryPage(historyData.page - 1)}>{$t('dl.prev')}</button>
+            <span class="text-sm">{$t('dl.pageOf', { page: historyData.page, total: totalPages() })}</span>
+            <button class="btn btn-sm btn-ghost" disabled={historyData.page >= totalPages()} onclick={() => loadHistoryPage(historyData.page + 1)}>{$t('dl.next')}</button>
           </div>
         {/if}
       {:else}
         <div class="empty-state">
-          <div class="empty-state-text">No history found</div>
+          <div class="empty-state-text">{$t('dl.noHistory')}</div>
           <div class="empty-state-sub">
             {#if historyFilterName || historyFilterBot || historyFilterMinMB || historyFilterMaxMB || historyFilterDateFrom || historyFilterDateTo || historyFilterStatus.length !== 3}
-              <button class="btn btn-sm btn-ghost" onclick={clearHistoryFilters}>✕ Clear filters to see results</button>
+              <button class="btn btn-sm btn-ghost" onclick={clearHistoryFilters}>{$t('dl.clearFiltersResults')}</button>
             {:else}
-              No downloads completed yet
+              {$t('dl.noHistoryYet')}
             {/if}
           </div>
         </div>
@@ -486,43 +528,41 @@
   <Modal title={confirmModal.title} visible={true} on:close={closeConfirmModal}>
     <p class="text-sm" style="margin:0; line-height:1.5;">{confirmModal.message}</p>
     <div class="modal-actions">
-      <button class="btn btn-ghost" onclick={closeConfirmModal}>Cancel</button>
+      <button class="btn btn-ghost" onclick={closeConfirmModal}>{$t('common.cancel')}</button>
       <button class="btn {confirmModal.confirmClass}" onclick={confirmModal.onConfirm}>{confirmModal.confirmLabel}</button>
     </div>
   </Modal>
 {/if}
 
 <!-- Delete All History Confirmation Modal -->
-<Modal title="🗑️ Delete All History" visible={showDeleteAllConfirm} on:close={() => showDeleteAllConfirm = false}>
+<Modal title={$t('dl.deleteAllTitle')} visible={showDeleteAllConfirm} on:close={() => showDeleteAllConfirm = false}>
   <div style="display:flex; flex-direction:column; gap:1rem;">
     <p class="text-sm" style="margin:0; line-height:1.5;">
-      Are you sure you want to delete <strong>all</strong> download history?
-      This will permanently remove all completed, failed, and skipped downloads.
-      Active downloads (queued, downloading, paused) will not be affected.
+      {$t('dl.deleteAllMsg1')} <strong>{$t('dl.deleteAllMsg2')}</strong> {$t('dl.deleteAllMsg3')}
     </p>
     <p class="text-sm" style="margin:0; color:var(--text-error);">
-      This action cannot be undone.
+      {$t('dl.cannotUndo')}
     </p>
   </div>
   <div class="modal-actions">
-    <button class="btn btn-ghost" onclick={() => showDeleteAllConfirm = false}>Cancel</button>
-    <button class="btn btn-danger" onclick={deleteAllHistory}>🗑️ Delete All</button>
+    <button class="btn btn-ghost" onclick={() => showDeleteAllConfirm = false}>{$t('common.cancel')}</button>
+    <button class="btn btn-danger" onclick={deleteAllHistory}>{$t('dl.deleteAll')}</button>
   </div>
 </Modal>
 
 <!-- Manual Download Modal -->
-<Modal title="📥 Manual XDCC Download" visible={showManualModal} on:close={closeManualModal}>
+<Modal title={$t('dl.manualTitle')} visible={showManualModal} on:close={closeManualModal}>
   <div style="display:flex; flex-direction:column; gap:1rem;">
     <!-- Server -->
     <div class="form-group">
-      <label class="form-label" for="manual-server">Server <span style="color:var(--text-error)">*</span></label>
+      <label class="form-label" for="manual-server">{$t('dl.serverRequired')} <span style="color:var(--text-error)">*</span></label>
       {#if manualLoading}
-        <div class="text-sm text-muted">Loading servers...</div>
+        <div class="text-sm text-muted">{$t('dl.loadingServers')}</div>
       {:else if manualServers.length === 0}
-        <div class="text-sm text-muted">No connected servers. Connect to a server first.</div>
+        <div class="text-sm text-muted">{$t('dl.noConnectedServers')}</div>
       {:else}
         <select class="form-input" id="manual-server" bind:value={manualServerId}>
-          <option value="">— Select a server —</option>
+          <option value="">{$t('dl.selectServer')}</option>
           {#each manualServers as srv}
             <option value={srv.id}>{srv.address}:{srv.port || 6667}</option>
           {/each}
@@ -532,17 +572,17 @@
 
     <!-- Channel (optional) -->
     <div class="form-group">
-      <label class="form-label" for="manual-channel">Channel <span style="color:var(--text-muted); font-weight:normal">(optional)</span></label>
-      <input class="form-input" id="manual-channel" bind:value={manualChannel} placeholder="#channel (leave empty to auto-discover via WHOIS)" />
+      <label class="form-label" for="manual-channel">{$t('common.channel')} <span style="color:var(--text-muted); font-weight:normal">({$t('common.optional')})</span></label>
+      <input class="form-input" id="manual-channel" bind:value={manualChannel} placeholder={$t('dl.channelPlaceholder')} />
     </div>
 
     <!-- Bot name -->
     <div class="form-group">
-      <label class="form-label" for="manual-bot">Bot Name <span style="color:var(--text-error)">*</span></label>
+      <label class="form-label" for="manual-bot">{$t('dl.botRequired')} <span style="color:var(--text-error)">*</span></label>
       <input class="form-input" id="manual-bot" bind:value={manualBotname} placeholder="BotName" />
       {#if recentBots.length > 0}
         <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.4rem;">
-          <span class="text-sm text-muted">Recent:</span>
+          <span class="text-sm text-muted">{$t('dl.recent')}</span>
           {#each recentBots as bot}
             <button class="bot-chip" onclick={() => { manualBotname = bot; }}>{bot}</button>
           {/each}
@@ -552,13 +592,13 @@
 
     <!-- Pack number -->
     <div class="form-group">
-      <label class="form-label" for="manual-pack">Pack Number <span style="color:var(--text-error)">*</span></label>
+      <label class="form-label" for="manual-pack">{$t('dl.packRequired')} <span style="color:var(--text-error)">*</span></label>
       <input class="form-input" id="manual-pack" type="number" min="1" bind:value={manualPackNumber} placeholder="123" />
     </div>
   </div>
 
   <div class="modal-actions">
-    <button class="btn btn-ghost" onclick={closeManualModal}>Cancel</button>
+    <button class="btn btn-ghost" onclick={closeManualModal}>{$t('common.cancel')}</button>
     <button class="btn btn-primary" onclick={submitManualDownload} disabled={!manualServerId || !manualBotname.trim() || !manualPackNumber}>ADD</button>
   </div>
 </Modal>
@@ -628,5 +668,19 @@
     width: 16px;
     height: 16px;
     cursor: pointer;
+  }
+  .error-cell {
+    display: inline-block;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    color: var(--text-error);
+  }
+  @media (max-width: 768px) {
+    .hide-mobile {
+      display: none;
+    }
   }
 </style>

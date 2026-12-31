@@ -685,6 +685,46 @@ func TestSetDownloadPosition(t *testing.T) {
 	}
 }
 
+func TestSwapDownloadPositions(t *testing.T) {
+	t.Parallel()
+	ta := newTestAPI(t)
+
+	create := func(bot, packMsg string, priority int) int64 {
+		resp := ta.request(t, "POST", "/api/downloads", map[string]interface{}{
+			"pack_message": packMsg, "bot": bot,
+			"server_address": "irc.t.net", "channel": "#x", "filename": "f.mkv", "file_size": 100,
+			"priority": priority,
+		})
+		var data map[string]int64
+		_ = json.NewDecoder(resp.Body).Decode(&data)
+		return data["id"]
+	}
+	idA := create("BotA", "xdcc send #1", 100)
+	idB := create("BotB", "xdcc send #2", 50)
+
+	w := ta.request(t, "PATCH", "/api/downloads/"+itoa(idA)+"/swap", map[string]interface{}{
+		"target_id": idB,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	get := func(id int64) *store.DownloadRecord {
+		resp := ta.request(t, "GET", "/api/downloads/"+itoa(id), nil)
+		var d store.DownloadRecord
+		_ = json.NewDecoder(resp.Body).Decode(&d)
+		return &d
+	}
+	a := get(idA)
+	b := get(idB)
+	if a.Priority != 50 {
+		t.Errorf("expected A priority 50, got %d", a.Priority)
+	}
+	if b.Priority != 100 {
+		t.Errorf("expected B priority 100, got %d", b.Priority)
+	}
+}
+
 // ===========================================================================
 // Download History
 // ===========================================================================

@@ -1,8 +1,10 @@
 <script>
   import { onMount, onDestroy, tick } from 'svelte';
-  import { currentView, toasts, sseStatus, stats, status, version, config, downloads, servers, downloadsBadge, hasAdminToken, setAdminToken, getAdminToken, onAuthFailure, startTokenExpiryCheck, stopTokenExpiryCheck, theme, SYSTEM_VIEWS } from './lib/stores.js';
-  import { sseClient, SystemAPI, DownloadsAPI, ServersAPI } from './lib/api.js';
+  import { currentView, toasts, sseStatus, stats, status, version, config, downloads, servers, watchlists, downloadsBadge, watchlistsBadge, hasAdminToken, setAdminToken, getAdminToken, onAuthFailure, startTokenExpiryCheck, stopTokenExpiryCheck, theme, SYSTEM_VIEWS, addToast } from './lib/stores.js';
+  import { sseClient, SystemAPI, DownloadsAPI, ServersAPI, WatchlistsAPI } from './lib/api.js';
   import { debounce, escapeHtml } from './lib/utils.js';
+  import { t, lang, translate } from './lib/i18n.js';
+  import { get } from 'svelte/store';
   import Sidebar from './components/Sidebar.svelte';
   import ConnectionStatus from './components/ConnectionStatus.svelte';
   import Toast from './components/Toast.svelte';
@@ -16,9 +18,49 @@
   import Providers from './components/Providers.svelte';
   import Settings from './components/Settings.svelte';
   import Logs from './components/Logs.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
 
   let sidebarOpen = $state(false);
   let downloadsNavKey = $state(0); // incremented on re-navigate to Downloads to force Active tab
+
+  // ── Command palette (Ctrl+P) ──
+  let paletteOpen = $state(false);
+  let paletteWatchlists = $state([]);
+
+  // Reactive mirror of the language store. Reading this inside $derived makes
+  // palette command labels recompute on language switch while the palette is
+  // open (a bare get(t)(...) read would be one-shot and non-reactive).
+  let currentLang = $state(get(lang));
+  let unsubLang;
+
+  const NAV_VIEWS = [
+    { view: 'dashboard',  icon: '📊', labelKey: 'nav.dashboard' },
+    { view: 'servers',    icon: '🖥️', labelKey: 'nav.servers' },
+    { view: 'downloads',  icon: '⬇️', labelKey: 'nav.downloads' },
+    { view: 'search',     icon: '🔍', labelKey: 'nav.searchPage' },
+    { view: 'presets',    icon: '📋', labelKey: 'nav.presets' },
+    { view: 'watchlists', icon: '👁️', labelKey: 'nav.watchlists' },
+    { view: 'logs',       icon: '📜', labelKey: 'nav.logs' },
+    { view: 'providers',  icon: '🌐', labelKey: 'nav.providers' },
+    { view: 'settings',   icon: '⚙️', labelKey: 'nav.settings' },
+  ];
+
+  let paletteCommands = $derived([
+    ...NAV_VIEWS.map(v => {
+      const label = translate(currentLang, 'palette.goTo', { view: translate(currentLang, v.labelKey) });
+      return { view: v.view, icon: v.icon, label, keywords: `${label} navigate ${v.view}` };
+    }),
+    { action: 'pauseAll',  icon: '⏸️', label: translate(currentLang, 'palette.pauseAll'), keywords: 'pause downloads queue' },
+    { action: 'resumeAll', icon: '▶️', label: translate(currentLang, 'palette.resumeAll'), keywords: 'resume paused queue' },
+    { action: 'stopAll',   icon: '🛑', label: translate(currentLang, 'palette.stopAll'), keywords: 'stop disconnect servers pause' },
+    ...paletteWatchlists.map(w => ({
+      action: 'runWatchlist',
+      watchlistId: w.id,
+      icon: '👁️',
+      label: translate(currentLang, 'palette.runWatchlist', { name: w.name }),
+      keywords: `watchlist ${w.name} run`,
+    })),
+  ]);
 
   // ── Admin token prompt state ──
   let showTokenModal = $state(false);
@@ -60,7 +102,7 @@
   async function submitToken() {
     const token = tokenInput.trim();
     if (!token) {
-      tokenError = 'Please enter a token';
+      tokenError = get(t)('auth.enterToken');
       return;
     }
     // Validate token by making a test call to a protected endpoint
@@ -69,15 +111,15 @@
         headers: { 'X-Admin-Token': token }
       });
       if (res.status === 401) {
-        tokenError = 'Invalid token — check server logs for the admin token';
+        tokenError = get(t)('auth.invalid');
         return;
       }
       if (!res.ok) {
-        tokenError = `Server error (${res.status})`;
+        tokenError = get(t)('auth.serverError', { status: res.status });
         return;
       }
     } catch (e) {
-      tokenError = `Connection error: ${e.message}`;
+      tokenError = get(t)('auth.connectionError', { msg: e.message });
       return;
     }
     // Token is valid — store
@@ -104,6 +146,92 @@
     tokenInput = '';
     tokenError = '';
     pendingSystemView = '';
+  }
+
+  // ── Command palette actions ──
+  async function loadWatchlistCommands() {
+    try {
+      const list = await WatchlistsAPI.list();
+      paletteWatchlists = (list || []).map(w => ({ id: w.id, name: w.name }));
+    } catch {
+      paletteWatchlists = [];
+    }
+  }
+
+  async function refreshDownloadsStore() {
+    try {
+      const dls = await DownloadsAPI.list();
+      downloads.set(dls?.downloads || dls || []);
+    } catch {}
+  }
+
+  async function pauseAllDownloads() {
+    const ids = $downloads.filter(d => d.status === 'downloading' || d.status === 'queued').map(d => d.id);
+    if (!ids.length) return addToast(get(t)('dl.noDownloadsToPause'), 'warning');
+    try {
+      await DownloadsAPI.bulk(ids, 'pause');
+      addToast(get(t)('dash.pausedN', { n: ids.length }), 'success');
+      await refreshDownloadsStore();
+    } catch (e) { addToast(e.message, 'error'); }
+  }
+
+  async function resumeAllDownloads() {
+    const ids = $downloads.filter(d => d.status === 'paused').map(d => d.id);
+    if (!ids.length) return addToast(get(t)('dl.noPausedToResume'), 'warning');
+    try {
+      await DownloadsAPI.bulk(ids, 'resume');
+      addToast(get(t)('dl.resumedN', { n: ids.length }), 'success');
+      await refreshDownloadsStore();
+    } catch (e) { addToast(e.message, 'error'); }
+  }
+
+  async function stopAll() {
+    const dlIds = $downloads.filter(d => d.status === 'downloading' || d.status === 'queued').map(d => d.id);
+    const svIds = $servers.filter(s => s.status === 'connected').map(s => s.id);
+    let messages = [];
+    if (dlIds.length > 0) {
+      try {
+        await DownloadsAPI.bulk(dlIds, 'pause');
+        messages.push(get(t)('dash.pausedN', { n: dlIds.length }));
+      } catch (e) { messages.push(get(t)('dash.pauseFailed', { msg: e.message })); }
+    }
+    for (const id of svIds) {
+      try { await ServersAPI.disconnect(id); } catch { /* best-effort */ }
+    }
+    if (svIds.length > 0) messages.push(get(t)('dash.disconnectedN', { n: svIds.length }));
+    if (messages.length > 0) {
+      addToast(messages.join(' — '), 'success');
+    } else {
+      addToast(get(t)('dash.nothingToStop'), 'info');
+    }
+    await refreshDownloadsStore();
+  }
+
+  async function runWatchlistById(id) {
+    try {
+      const result = await WatchlistsAPI.run(id);
+      addToast(get(t)('wl.runComplete', { n: result?.new_packs?.length || 0 }), 'success');
+    } catch (e) { addToast(e.message, 'error'); }
+  }
+
+  function handlePaletteSelect(cmd) {
+    paletteOpen = false;
+    if (cmd.action === 'close') return;
+    if (cmd.view) {
+      if (SYSTEM_VIEWS.has(cmd.view) && !$hasAdminToken) {
+        pendingSystemView = cmd.view;
+        tokenInput = '';
+        tokenError = '';
+        showTokenModal = true;
+        return;
+      }
+      navigateTo(cmd.view);
+      return;
+    }
+    if (cmd.action === 'pauseAll') { pauseAllDownloads(); return; }
+    if (cmd.action === 'resumeAll') { resumeAllDownloads(); return; }
+    if (cmd.action === 'stopAll') { stopAll(); return; }
+    if (cmd.action === 'runWatchlist') { runWatchlistById(cmd.watchlistId); return; }
   }
 
   function getViewFromHash() {
@@ -140,15 +268,43 @@
     }
   });
 
+  // Global keyboard shortcuts — registered in onMount, removed in onDestroy.
+  function handleGlobalKeydown(e) {
+    if (e.key === 'Escape') { /* modals handle their own Escape */ }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      e.preventDefault();
+      navigateTo('search');
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'l') {
+      e.preventDefault();
+      sidebarOpen = false; // close mobile sidebar so modal is visible
+      tokenInput = '';
+      tokenError = '';
+      pendingSystemView = '';
+      showTokenModal = true;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+      e.preventDefault();
+      paletteOpen = !paletteOpen;
+      if (paletteOpen) loadWatchlistCommands();
+    }
+  }
+
+  function handleHashChange() {
+    currentView.set(getViewFromHash());
+  }
+
   onMount(async () => {
     // Show admin token modal whenever a protected API returns 401,
     // but NOT during the initial data fetch (avoid interrupting first paint).
     _authModalSuppressed = true;
+    // Keep the language mirror in sync so palette labels stay reactive.
+    unsubLang = lang.subscribe((v) => { currentLang = v; });
     onAuthFailure(() => {
       if (_authModalSuppressed) return;
       sidebarOpen = false; // close mobile sidebar so modal is visible
       showTokenModal = true;
-      tokenError = 'Session expired — please re-authenticate';
+      tokenError = get(t)('auth.sessionExpired');
     });
 
     // Periodically check if the cached token has expired
@@ -224,10 +380,10 @@
 
     // ---- Register SSE notification handlers (Fase 9.5) ----
     const notifyMap = {
-      'download_completed': (d) => showNotification('Download Complete', `${d.filename || 'File'} downloaded successfully`, '✅'),
-      'download_failed': (d) => showNotification('Download Failed', `${escapeHtml(d.filename) || 'File'}: ${escapeHtml(d.error_message) || 'Unknown error'}`, '❌'),
-      'disk_space_low': () => showNotification('Low Disk Space', 'Download queue paused — running low on disk space', '⚠️'),
-      'watchlist_new_results': (d) => showNotification('Watchlist: New Results', `New packs found for "${d.watchlist_name || 'watchlist'}"`, '🔔'),
+      'download_completed': (d) => showNotification(get(t)('notif.downloadCompleteTitle'), get(t)('notif.downloadCompleteBody', { file: d.filename || get(t)('common.file') }), '✅'),
+      'download_failed': (d) => showNotification(get(t)('notif.downloadFailedTitle'), get(t)('notif.downloadFailedBody', { file: escapeHtml(d.filename) || get(t)('common.file'), error: escapeHtml(d.error_message) || get(t)('notif.unknownError') }), '❌'),
+      'disk_space_low': () => showNotification(get(t)('notif.lowDiskTitle'), get(t)('notif.lowDiskBody'), '⚠️'),
+      'watchlist_new_results': (d) => showNotification(get(t)('notif.watchlistTitle'), get(t)('notif.watchlistBody', { name: d.watchlist_name || get(t)('notif.watchlistDefault') }), '🔔'),
     };
 
     for (const [eventType, handler] of Object.entries(notifyMap)) {
@@ -386,6 +542,17 @@
       }
     });
 
+    // ---- SSE event -> watchlists store refresh ----
+    // watchlist_new_results carries minimal data (name, pack count);
+    // full refresh keeps the store consistent with the server.
+    const refreshWatchlists = debounce(async () => {
+      try {
+        const wl = await WatchlistsAPI.list();
+        watchlists.set(wl || []);
+      } catch {}
+    }, 500);
+    sseClient.on('watchlist_new_results', refreshWatchlists);
+
     // ---- SSE event -> servers/status debounced refresh (channels only) ----
     // Channel events (join/leave/topic) affect channel_count and channel
     // lists, so they need a REST fetch for consistency.  We merge instead
@@ -443,26 +610,10 @@
     const view = getViewFromHash();
     currentView.set(view);
 
-    window.addEventListener('hashchange', () => {
-      currentView.set(getViewFromHash());
-    });
+    window.addEventListener('hashchange', handleHashChange);
 
     // Keyboard shortcuts
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { /* modals handle their own Escape */ }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        e.preventDefault();
-        navigateTo('search');
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'l') {
-        e.preventDefault();
-        sidebarOpen = false; // close mobile sidebar so modal is visible
-        tokenInput = '';
-        tokenError = '';
-        pendingSystemView = '';
-        showTokenModal = true;
-      }
-    });
+    window.addEventListener('keydown', handleGlobalKeydown);
   });
 
   onDestroy(() => {
@@ -471,6 +622,9 @@
     notificationHandlers.forEach(fn => fn());
     clearInterval(statsInterval);
     stopTokenExpiryCheck();
+    if (unsubLang) unsubLang();
+    window.removeEventListener('keydown', handleGlobalKeydown);
+    window.removeEventListener('hashchange', handleHashChange);
   });
 </script>
 
@@ -480,10 +634,13 @@
     on:requestToken={onRequestToken} />
 
   <div class="mobile-header">
-    <button class="hamburger" onclick={toggleSidebar} aria-label="Open Menu">
+    <button class="hamburger" onclick={toggleSidebar} aria-label={$t('app.openMenu')}>
       ☰
       {#if $downloadsBadge > 0}
         <span class="hamburger-badge">{$downloadsBadge}</span>
+      {/if}
+      {#if $watchlistsBadge > 0}
+        <span class="hamburger-badge hamburger-badge-watchlist">{$watchlistsBadge}</span>
       {/if}
     </button>
     <div class="header-title">XDCC Manager</div>
@@ -492,32 +649,32 @@
   <main class="main-content">
     <div class="page-header">
       {#if $currentView === 'dashboard'}
-        <h1 class="page-title">Dashboard</h1>
-        <p class="page-subtitle">Server overview and download statistics</p>
+        <h1 class="page-title">{$t('page.dashboard')}</h1>
+        <p class="page-subtitle">{$t('page.dashboardSub')}</p>
       {:else if $currentView === 'servers'}
-        <h1 class="page-title">Servers</h1>
-        <p class="page-subtitle">Manage IRC server connections</p>
+        <h1 class="page-title">{$t('page.servers')}</h1>
+        <p class="page-subtitle">{$t('page.serversSub')}</p>
       {:else if $currentView === 'downloads'}
-        <h1 class="page-title">Downloads</h1>
-        <p class="page-subtitle">Manage download queue</p>
+        <h1 class="page-title">{$t('page.downloads')}</h1>
+        <p class="page-subtitle">{$t('page.downloadsSub')}</p>
       {:else if $currentView === 'search'}
-        <h1 class="page-title">Search</h1>
-        <p class="page-subtitle">Find XDCC packs across providers</p>
+        <h1 class="page-title">{$t('page.search')}</h1>
+        <p class="page-subtitle">{$t('page.searchSub')}</p>
       {:else if $currentView === 'presets'}
-        <h1 class="page-title">Search Presets</h1>
-        <p class="page-subtitle">Save and reuse search configurations</p>
+        <h1 class="page-title">{$t('page.presets')}</h1>
+        <p class="page-subtitle">{$t('page.presetsSub')}</p>
       {:else if $currentView === 'watchlists'}
-        <h1 class="page-title">Watchlists</h1>
-        <p class="page-subtitle">Monitor searches for new results</p>
+        <h1 class="page-title">{$t('page.watchlists')}</h1>
+        <p class="page-subtitle">{$t('page.watchlistsSub')}</p>
       {:else if $currentView === 'providers'}
-        <h1 class="page-title">Search Providers</h1>
-        <p class="page-subtitle">Monitor and manage search provider health</p>
+        <h1 class="page-title">{$t('page.providers')}</h1>
+        <p class="page-subtitle">{$t('page.providersSub')}</p>
       {:else if $currentView === 'settings'}
-        <h1 class="page-title">Settings</h1>
-        <p class="page-subtitle">Configure the XDCC server</p>
+        <h1 class="page-title">{$t('page.settings')}</h1>
+        <p class="page-subtitle">{$t('page.settingsSub')}</p>
       {:else if $currentView === 'logs'}
-        <h1 class="page-title">Logs</h1>
-        <p class="page-subtitle">Real-time server log viewer</p>
+        <h1 class="page-title">{$t('page.logs')}</h1>
+        <p class="page-subtitle">{$t('page.logsSub')}</p>
       {/if}
     </div>
 
@@ -546,16 +703,15 @@
 </div>
 
 <!-- Admin token prompt modal (shown when accessing SYSTEM section without token) -->
-<Modal title="🔐 Admin Authentication Required" visible={showTokenModal} on:close={cancelToken}>
+<Modal title={$t('auth.title')} visible={showTokenModal} on:close={cancelToken}>
   <div class="token-prompt">
     <p class="text-sm text-muted mb-1">
-      The System section requires an admin token for authentication.
-      Find the token in the server startup logs or set it via <code>XDCC_SECURITY_ADMIN_TOKEN</code> environment variable.
+      {$t('auth.requiredText')} <code>XDCC_SECURITY_ADMIN_TOKEN</code> {$t('auth.envVar')}
     </p>
     <input
       type="password"
       class="form-input"
-      placeholder="Paste admin token..."
+      placeholder={$t('auth.placeholder')}
       bind:value={tokenInput}
       bind:this={tokenInputEl}
       inputmode="text"
@@ -566,17 +722,18 @@
       <p class="text-sm text-danger mt-1">{tokenError}</p>
     {/if}
     <p class="text-xs text-muted mt-1">
-      Token is stored locally for {tokenTTLMinutes} minutes, then expires.
+      {$t('auth.stored', { n: tokenTTLMinutes })}
     </p>
     <div class="modal-actions">
-      <button class="btn btn-sm btn-ghost" onclick={cancelToken}>Cancel</button>
-      <button class="btn btn-sm btn-primary" onclick={submitToken}>Authenticate</button>
+      <button class="btn btn-sm btn-ghost" onclick={cancelToken}>{$t('auth.cancel')}</button>
+      <button class="btn btn-sm btn-primary" onclick={submitToken}>{$t('auth.submit')}</button>
     </div>
   </div>
 </Modal>
 
 <ConnectionStatus />
 <Toast />
+<CommandPalette visible={paletteOpen} commands={paletteCommands} onSelect={handlePaletteSelect} />
 
 <style>
   .app-layout { display: flex; width: 100%; min-height: 100vh; }
@@ -639,6 +796,12 @@
     padding: 0 4px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.4);
     animation: badgePop 0.3s ease;
+  }
+  .hamburger-badge-watchlist {
+    top: auto;
+    bottom: 0;
+    right: -2px;
+    background: var(--accent);
   }
   @keyframes badgePop {
     from { transform: scale(0); }

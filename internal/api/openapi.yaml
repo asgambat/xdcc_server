@@ -1,0 +1,1925 @@
+openapi: 3.0.3
+info:
+  title: xdcc-server API
+  version: "0.9.14"  # keep in sync with .version (source of truth for -X main.Version)
+  description: >
+    REST API for the xdcc-server XDCC download manager (daemon with IRC
+    connections, download queue, multi-provider search, watchlists and web UI).
+
+    All responses are JSON unless stated otherwise. Errors use the envelope
+    `{"error": {"code": "<CODE>", "message": "<msg>", "request_id": "<id>"}}`.
+
+    Protected endpoints require the `X-Admin-Token` header (see the
+    `security.securitySchemes` section). The token is generated at startup and
+    printed in the log when `security.admin_token` is not configured, or set
+    via `XDCC_SECURITY_ADMIN_TOKEN`.
+
+    Real-time events are available via Server-Sent Events at `GET /api/events`.
+servers:
+  - url: http://localhost:8080
+security: []
+tags:
+  - name: System
+    description: Health, readiness, version, stats, status
+  - name: Servers
+    description: IRC server and channel management
+  - name: Downloads
+    description: Download queue and history
+  - name: Search
+    description: Aggregated multi-provider search
+  - name: Presets
+    description: Saved search presets
+  - name: Watchlists
+    description: Periodic search automation
+  - name: XDCC
+    description: XDCC command parsing
+  - name: Admin
+    description: Protected administration endpoints (X-Admin-Token required)
+paths:
+  # =====================================================================
+  # System
+  # =====================================================================
+  /healthz:
+    get:
+      tags: [System]
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Server is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+  /readyz:
+    get:
+      tags: [System]
+      summary: Readiness probe (checks the database)
+      responses:
+        "200":
+          description: Server is ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ready
+        "503":
+          description: Database not available
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: not ready
+                  error:
+                    type: string
+  /api/version:
+    get:
+      tags: [System]
+      summary: Server version
+      responses:
+        "200":
+          description: Version information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version:
+                    type: string
+                    example: 0.9.14
+                  min_compatible_client_version:
+                    type: string
+                    example: 0.9.14
+  /api/stats:
+    get:
+      tags: [System]
+      summary: Runtime statistics (downloads, servers, disk, uptime)
+      responses:
+        "200":
+          description: Statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stats"
+  /api/status:
+    get:
+      tags: [System]
+      summary: Overall status with warnings and UI hints
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+
+  # =====================================================================
+  # Servers
+  # =====================================================================
+  /api/servers:
+    get:
+      tags: [Servers]
+      summary: List IRC servers with live status
+      responses:
+        "200":
+          description: List of servers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Server"
+    post:
+      tags: [Servers]
+      summary: Add and connect a new IRC server (or reconnect an existing one by id)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: integer
+                  description: Existing server ID — reconnects it instead of adding
+                  example: 3
+                address:
+                  type: string
+                  description: Hostname or IP (required when id is not set)
+                  example: irc.rizon.net
+                port:
+                  type: integer
+                  default: 6667
+                  example: 6667
+                auto_connect:
+                  type: boolean
+                  description: Reconnect automatically on startup
+                  default: false
+      responses:
+        "201":
+          description: Server added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        "200":
+          description: Server reconnected (by id)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/servers/{serverID}:
+    parameters:
+      - $ref: "#/components/parameters/ServerID"
+    delete:
+      tags: [Servers]
+      summary: Disconnect a server (keeps it in the database)
+      responses:
+        "204":
+          description: Disconnected
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/servers/{serverID}/remove:
+    parameters:
+      - $ref: "#/components/parameters/ServerID"
+    delete:
+      tags: [Servers]
+      summary: Remove a server and its channels from the database
+      responses:
+        "204":
+          description: Removed
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/servers/{serverID}/channels:
+    parameters:
+      - $ref: "#/components/parameters/ServerID"
+    get:
+      tags: [Servers]
+      summary: List channels of a server with live joined status
+      responses:
+        "200":
+          description: List of channels
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Channel"
+        "400":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [Servers]
+      summary: Join a channel (persisted with auto_join=true)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  description: Channel name (case-insensitive, normalized to lowercase)
+                  example: "#xdcc"
+      responses:
+        "201":
+          description: Channel joined
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: Channel is blacklisted
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/servers/{serverID}/channels/{channelName}:
+    parameters:
+      - $ref: "#/components/parameters/ServerID"
+      - $ref: "#/components/parameters/ChannelName"
+    delete:
+      tags: [Servers]
+      summary: Leave and remove a channel
+      responses:
+        "204":
+          description: Left
+        "400":
+          $ref: "#/components/responses/Error"
+    patch:
+      tags: [Servers]
+      summary: Update channel settings (auto_join)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                auto_join:
+                  type: boolean
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/servers/{serverID}/channels/{channelName}/topic:
+    parameters:
+      - $ref: "#/components/parameters/ServerID"
+      - $ref: "#/components/parameters/ChannelName"
+    get:
+      tags: [Servers]
+      summary: Get the channel topic
+      responses:
+        "200":
+          description: Topic
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topic:
+                    type: string
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/servers/{serverID}/channels/{channelName}/messages:
+    parameters:
+      - $ref: "#/components/parameters/ServerID"
+      - $ref: "#/components/parameters/ChannelName"
+    post:
+      tags: [Servers]
+      summary: Send a message to a channel (PRIVMSG)
+      description: >
+        Requires `irc.enable_message_send: true` in config. Multi-line
+        messages are split into one PRIVMSG per line. Per-IP rate limited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  maxLength: 4000
+                  description: Message text; newlines are sent as separate PRIVMSG lines
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: sent
+                  channel:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: Message sending is disabled in config
+          $ref: "#/components/responses/Error"
+        "429":
+          description: Per-IP rate limit exceeded
+          $ref: "#/components/responses/Error"
+
+  # =====================================================================
+  # Downloads
+  # =====================================================================
+  /api/downloads:
+    get:
+      tags: [Downloads]
+      summary: List queue plus recently completed/failed downloads
+      responses:
+        "200":
+          description: Downloads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadList"
+    post:
+      tags: [Downloads]
+      summary: Enqueue a download
+      description: >
+        `server_address` is optional in practice — the bot-prefix to server
+        mapping is applied server-side (TLT/WeC bots are remapped to their
+        canonical servers). Channel is optional; when empty the channel is
+        discovered via WHOIS.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnqueueRequest"
+      responses:
+        "201":
+          description: Enqueued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                    description: Download ID
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Duplicate download (same bot + pack already queued/downloading)
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/downloads/history:
+    get:
+      tags: [Downloads]
+      summary: Paginated download history with filters
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, default: 50, maximum: 200 }
+        - name: filename
+          in: query
+          description: Substring filter on filename
+          schema: { type: string }
+        - name: bot
+          in: query
+          description: Substring filter on bot name
+          schema: { type: string }
+        - name: min_bytes
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: max_bytes
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: date_from
+          in: query
+          description: YYYY-MM-DD
+          schema: { type: string }
+        - name: date_to
+          in: query
+          description: YYYY-MM-DD
+          schema: { type: string }
+        - name: status
+          in: query
+          description: Repeatable status filter (queued, downloading, completed, failed, paused, skipped_existing)
+          schema: { type: string }
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: Paginated history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+    delete:
+      tags: [Downloads]
+      summary: Delete the entire download history (protected)
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/downloads/bulk:
+    post:
+      tags: [Downloads]
+      summary: Bulk pause / resume / remove downloads
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, action]
+              properties:
+                ids:
+                  type: array
+                  items: { type: integer }
+                action:
+                  type: string
+                  enum: [pause, resume, remove]
+      responses:
+        "200":
+          description: Per-ID results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: object
+                    additionalProperties: { type: string }
+                    description: download id → "success" or error message
+                  successes:
+                    type: integer
+                  failures:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/downloads/{downloadID}:
+    parameters:
+      - $ref: "#/components/parameters/DownloadID"
+    get:
+      tags: [Downloads]
+      summary: Get a single download record
+      responses:
+        "200":
+          description: Download record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Download"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [Downloads]
+      summary: Remove a download from the queue entirely
+      responses:
+        "204":
+          description: Removed
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/downloads/{downloadID}/pause:
+    parameters:
+      - $ref: "#/components/parameters/DownloadID"
+    post:
+      tags: [Downloads]
+      summary: Pause a download (partial file kept for resume)
+      responses:
+        "200":
+          description: Paused
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: paused
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/downloads/{downloadID}/resume:
+    parameters:
+      - $ref: "#/components/parameters/DownloadID"
+    post:
+      tags: [Downloads]
+      summary: Resume a paused or failed download (re-queued)
+      responses:
+        "200":
+          description: Re-queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: queued
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/downloads/{downloadID}/retry:
+    parameters:
+      - $ref: "#/components/parameters/DownloadID"
+    post:
+      tags: [Downloads]
+      summary: Retry a failed download (re-queued)
+      responses:
+        "200":
+          description: Re-queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: queued
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/downloads/{downloadID}/position:
+    parameters:
+      - $ref: "#/components/parameters/DownloadID"
+    patch:
+      tags: [Downloads]
+      summary: Set queue priority (lower = higher priority)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                priority:
+                  type: integer
+                  default: 100
+                  minimum: 1
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/downloads/{downloadID}/swap:
+    parameters:
+      - $ref: "#/components/parameters/DownloadID"
+    patch:
+      tags: [Downloads]
+      summary: Swap queue priority with another download (atomic)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target_id:
+                  type: integer
+                  description: ID of the download to swap priorities with
+              required:
+                - target_id
+      responses:
+        "200":
+          description: Swapped
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: swapped
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  # =====================================================================
+  # Search
+  # =====================================================================
+  /api/search:
+    get:
+      tags: [Search]
+      summary: Aggregated multi-provider search
+      description: >
+        Searches all enabled providers in parallel (cached 30 min fresh /
+        24 h stale), deduplicates, filters and paginates. Providers can be
+        restricted with the repeatable `providers` parameter.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Search query
+          schema: { type: string }
+        - name: prefix
+          in: query
+          description: Keep only results whose filename starts with the query (case-insensitive)
+          schema: { type: string }
+        - name: bot
+          in: query
+          description: Filter by bot name substring
+          schema: { type: string }
+        - name: ext
+          in: query
+          description: Comma-separated file extensions filter (e.g. mkv,avi)
+          schema: { type: string }
+        - name: compact
+          in: query
+          description: Remove duplicates with same filename, size and bot family
+          schema: { type: boolean }
+        - name: min_size
+          in: query
+          description: Minimum file size (e.g. "1GB", "500MB")
+          schema: { type: string }
+        - name: max_size
+          in: query
+          description: Maximum file size (e.g. "4GB")
+          schema: { type: string }
+        - name: video_only
+          in: query
+          schema: { type: boolean }
+        - name: audio_only
+          in: query
+          schema: { type: boolean }
+        - name: books_only
+          in: query
+          schema: { type: boolean }
+        - name: zip_only
+          in: query
+          schema: { type: boolean }
+        - name: providers
+          in: query
+          description: "Restrict to these providers (repeatable): xdcc-eu, nibl, subsplease"
+          schema: { type: string }
+          style: form
+          explode: true
+        - name: page
+          in: query
+          schema: { type: integer, default: 1, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, default: 50, maximum: 500 }
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "504":
+          description: Search timed out
+          $ref: "#/components/responses/Error"
+  /api/search/providers:
+    get:
+      tags: [Search]
+      summary: Provider states and 24h insights
+      responses:
+        "200":
+          description: Provider states + insights
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  states:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderStatus"
+                  insights:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderInsight"
+
+  # =====================================================================
+  # Presets
+  # =====================================================================
+  /api/search/presets:
+    get:
+      tags: [Presets]
+      summary: List search presets
+      responses:
+        "200":
+          description: List of presets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Preset"
+    post:
+      tags: [Presets]
+      summary: Create a search preset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresetInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/search/presets/{presetID}:
+    parameters:
+      - $ref: "#/components/parameters/PresetID"
+    put:
+      tags: [Presets]
+      summary: Update a search preset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresetInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [Presets]
+      summary: Delete a search preset
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/Error"
+
+  # =====================================================================
+  # Watchlists
+  # =====================================================================
+  /api/watchlists:
+    get:
+      tags: [Watchlists]
+      summary: List watchlists
+      responses:
+        "200":
+          description: List of watchlists
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Watchlist"
+    post:
+      tags: [Watchlists]
+      summary: Create a watchlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WatchlistInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/watchlists/{watchlistID}:
+    parameters:
+      - $ref: "#/components/parameters/WatchlistID"
+    put:
+      tags: [Watchlists]
+      summary: Update a watchlist (resets its result counter)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WatchlistInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [Watchlists]
+      summary: Delete a watchlist
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/watchlists/{watchlistID}/run:
+    parameters:
+      - $ref: "#/components/parameters/WatchlistID"
+    post:
+      tags: [Watchlists]
+      summary: Run a watchlist now (manual trigger)
+      responses:
+        "200":
+          description: Run result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatchlistRunResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "504":
+          description: Watchlist execution timed out
+          $ref: "#/components/responses/Error"
+
+  # =====================================================================
+  # XDCC
+  # =====================================================================
+  /api/xdcc/parse:
+    post:
+      tags: [XDCC]
+      summary: Parse a raw XDCC command into a structured pack
+      description: >
+        Accepts formats like `/msg Bot xdcc send #42`, `Bot: xdcc send #42`
+        or `xdcc send #42`. When the bot is not attached to a server, a WHOIS
+        lookup is performed on all connected servers to find it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                command:
+                  type: string
+                  description: Raw XDCC command
+                message:
+                  type: string
+                  description: Alias for command (frontend compatibility)
+      responses:
+        "200":
+          description: Parse result (parsed=false when no pack number found)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+
+  # =====================================================================
+  # Events (SSE)
+  # =====================================================================
+  /api/events:
+    get:
+      tags: [System]
+      summary: Real-time event stream (Server-Sent Events)
+      description: >
+        Streams JSON events as `event: <type>\nid: <id>\ndata: <json>`.
+        Reconnection via the `Last-Event-ID` header replays buffered events;
+        if the ID is too old a `resync_required` event is sent instead.
+        Event types include: connected, keepalive, server_connected,
+        server_disconnected, server_reconnecting, channel_joined,
+        channel_left, channel_topic_updated, download_queued,
+        download_started, download_progress, download_completed,
+        download_skipped, download_failed, download_paused,
+        download_removed, download_bulk_action_result,
+        download_alternative_found, disk_space_low, disk_space_ok,
+        watchlist_new_results, provider_health_changed, log_entry,
+        resync_required.
+      responses:
+        "200":
+          description: SSE stream (text/event-stream)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: "event: <type>\\nid: <id>\\ndata: <json>\\n\\n"
+        "500":
+          $ref: "#/components/responses/Error"
+
+  # =====================================================================
+  # API documentation
+  # =====================================================================
+  /api/docs:
+    get:
+      tags: [System]
+      summary: OpenAPI 3.0 specification of this API (YAML)
+      responses:
+        "200":
+          description: OpenAPI spec
+          content:
+            application/yaml:
+              schema:
+                type: string
+
+  # =====================================================================
+  # Admin (protected — X-Admin-Token required)
+  # =====================================================================
+  /api/logs:
+    get:
+      tags: [Admin]
+      summary: Recent log entries (in-memory ring buffer)
+      security:
+        - adminToken: []
+      parameters:
+        - name: count
+          in: query
+          description: Number of entries (default 100)
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Log entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/config:
+    get:
+      tags: [Admin]
+      summary: Get the current configuration (admin token redacted)
+      description: Use `?format=yaml` to get the raw config.yaml content (token redacted).
+      security:
+        - adminToken: []
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [yaml] }
+      responses:
+        "200":
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Full server configuration
+            text/yaml:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [Admin]
+      summary: Update the configuration
+      description: >
+        Send `Content-Type: application/json` with a partial config object for
+        validated structured updates, or `Content-Type: text/yaml` with the raw
+        config.yaml content for the advanced editor (partial validation).
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Partial configuration (validated)
+          text/yaml:
+            schema:
+              type: string
+              description: Raw config.yaml
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/config/theme:
+    patch:
+      tags: [Admin]
+      summary: Update the UI theme
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [theme]
+              properties:
+                theme:
+                  type: string
+                  enum: [dark, light]
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/search/providers/{providerName}:
+    parameters:
+      - name: providerName
+        in: path
+        required: true
+        schema: { type: string }
+        description: Provider name (xdcc-eu, nibl, subsplease)
+    patch:
+      tags: [Admin]
+      summary: Enable or disable a search provider at runtime
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider:
+                    type: string
+                  enabled:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/admin/export:
+    post:
+      tags: [Admin]
+      summary: Export all database data (servers, downloads, presets, watchlists)
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Export payload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exported_at:
+                    type: string
+                    format: date-time
+                  data:
+                    type: object
+                    description: Full exported dataset
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/admin/import:
+    post:
+      tags: [Admin]
+      summary: Import previously exported data
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  description: Data previously exported via POST /api/admin/export
+      responses:
+        "200":
+          description: Imported
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: imported
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/setup/status:
+    get:
+      tags: [Admin]
+      summary: Check whether the setup wizard has been completed
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Setup status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  setup_completed:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/setup/bootstrap:
+    post:
+      tags: [Admin]
+      summary: Run the setup wizard bootstrap (writes config and creates directories)
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nickname:
+                  type: string
+                server_address:
+                  type: string
+                server_port:
+                  type: integer
+                  default: 6667
+                download_dir:
+                  type: string
+                temp_dir:
+                  type: string
+      responses:
+        "200":
+          description: Setup completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: setup_completed
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/metrics:
+    get:
+      tags: [Admin]
+      summary: Runtime metrics snapshot
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Prometheus-style runtime counters (endpoints, providers, goroutines)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /debug/goroutines:
+    get:
+      tags: [Admin]
+      summary: List running goroutines (debug)
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Goroutine dump
+          content:
+            text/plain:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /debug/goroutines/dump:
+    get:
+      tags: [Admin]
+      summary: Full goroutine stack dump (debug)
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Stack dump
+          content:
+            text/plain:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /debug/pprof:
+    get:
+      tags: [Admin]
+      summary: Go pprof index (CPU, heap, goroutine, trace, etc.)
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: pprof index page
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+components:
+  securitySchemes:
+    adminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+      description: >
+        Admin token. Auto-generated and printed in the log at startup when
+        `security.admin_token` is not configured, or set explicitly via
+        `XDCC_SECURITY_ADMIN_TOKEN` / config.yaml.
+  parameters:
+    ServerID:
+      name: serverID
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      description: Server ID
+    ChannelName:
+      name: channelName
+      in: path
+      required: true
+      schema: { type: string }
+      description: Channel name (URL-encoded, case-insensitive)
+    DownloadID:
+      name: downloadID
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      description: Download ID
+    PresetID:
+      name: presetID
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      description: Preset ID
+    WatchlistID:
+      name: watchlistID
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      description: Watchlist ID
+  responses:
+    Error:
+      description: Error response
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid admin token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code (e.g. INVALID_JSON, ENQUEUE_ERROR)
+            message:
+              type: string
+            request_id:
+              type: string
+              description: Present when the RequestID middleware added one
+    Server:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        address:
+          type: string
+          example: irc.rizon.net
+        port:
+          type: integer
+          example: 6667
+        auto_connect:
+          type: boolean
+        status:
+          type: string
+          enum: [disconnected, connected, reconnecting]
+        last_connected_at:
+          type: string
+          format: date-time
+          nullable: true
+        retry_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        channel_count:
+          type: integer
+          description: Live count of joined channels (derived)
+        uptime_seconds:
+          type: integer
+          format: int64
+          description: Seconds since connection (0 when disconnected)
+    Channel:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        server_id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          example: "#xdcc"
+        auto_join:
+          type: boolean
+        topic:
+          type: string
+        joined:
+          type: boolean
+        avg_speed_bps:
+          type: number
+          description: Running average download speed for this channel (B/s)
+    Download:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        pack_message:
+          type: string
+          example: "xdcc send #42"
+        bot:
+          type: string
+        server_address:
+          type: string
+        channel:
+          type: string
+        filename:
+          type: string
+        file_size:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [queued, downloading, completed, failed, paused, skipped_existing]
+        progress_bytes:
+          type: integer
+          format: int64
+        speed_bps:
+          type: integer
+          format: int64
+        avg_speed_bps:
+          type: number
+          description: Average speed over the whole transfer (B/s)
+        error_message:
+          type: string
+        retry_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        priority:
+          type: integer
+          description: Lower = higher priority
+    DownloadList:
+      type: object
+      properties:
+        downloads:
+          type: array
+          items:
+            $ref: "#/components/schemas/Download"
+        active_ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: IDs of currently active downloads
+        count:
+          type: integer
+          description: Number of active downloads
+    EnqueueRequest:
+      type: object
+      required: [pack_message, bot]
+      properties:
+        pack_message:
+          type: string
+          example: "xdcc send #42"
+        bot:
+          type: string
+          example: WoNd|SERIE-TV|04
+        server_address:
+          type: string
+          description: IRC server; bot-prefix mapping applied server-side when omitted
+          example: irc.rizon.net
+        channel:
+          type: string
+          description: Channel hint; empty = discovered via WHOIS
+          example: "#xdcc"
+        filename:
+          type: string
+          description: Optional pre-known filename (sanitized server-side)
+        file_size:
+          type: integer
+          format: int64
+        priority:
+          type: integer
+          default: 100
+    HistoryPage:
+      type: object
+      properties:
+        downloads:
+          type: array
+          items:
+            $ref: "#/components/schemas/Download"
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_pages:
+          type: integer
+    SearchResult:
+      type: object
+      properties:
+        packs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pack"
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_pages:
+          type: integer
+        provenance:
+          type: string
+          enum: [live, cache_fresh, cache_stale]
+          description: Data source of the results
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderStatus"
+        cache_age:
+          type: integer
+          format: int64
+          description: Age of cached data in nanoseconds (when served from cache)
+        warnings:
+          type: array
+          items:
+            type: string
+    Pack:
+      type: object
+      properties:
+        server:
+          type: object
+          properties:
+            address:
+              type: string
+            port:
+              type: integer
+        bot:
+          type: string
+        pack_number:
+          type: integer
+        channel:
+          type: string
+        directory:
+          type: string
+        filename:
+          type: string
+        original_filename:
+          type: string
+        size:
+          type: integer
+          format: int64
+    ProviderStatus:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [ok, timeout, failed, disabled, skipped_cache_hit]
+        latency_ms:
+          type: integer
+          format: int64
+        result_count:
+          type: integer
+        error:
+          type: string
+    ProviderInsight:
+      type: object
+      properties:
+        name:
+          type: string
+        enabled:
+          type: boolean
+        status:
+          type: string
+          enum: [ok, degraded, down]
+        requests_24h:
+          type: integer
+        successes_24h:
+          type: integer
+        failures_24h:
+          type: integer
+        timeouts_24h:
+          type: integer
+        avg_latency_ms_24h:
+          type: number
+        success_rate_24h:
+          type: number
+    Preset:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        query:
+          type: string
+        filters_json:
+          type: string
+        is_default:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        providers:
+          type: array
+          items:
+            type: string
+          description: Parsed from filters_json
+        min_size:
+          type: string
+        max_size:
+          type: string
+    PresetInput:
+      type: object
+      required: [name, query]
+      properties:
+        name:
+          type: string
+        query:
+          type: string
+        providers:
+          type: array
+          items:
+            type: string
+          description: "xdcc-eu, nibl, subsplease"
+        min_size:
+          type: string
+          example: 500MB
+        max_size:
+          type: string
+          example: 4GB
+        is_default:
+          type: boolean
+          default: false
+    Watchlist:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        query:
+          type: string
+        interval_minutes:
+          type: integer
+          description: Run interval; minimum enforced is 5 minutes
+        filters_json:
+          type: string
+        notify_enabled:
+          type: boolean
+        enabled:
+          type: boolean
+        auto_enqueue:
+          type: boolean
+        last_checked_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_match_fingerprint:
+          type: string
+        last_results:
+          type: array
+          items:
+            type: object
+          description: JSON array of last found packs
+        last_notified_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        providers:
+          type: array
+          items:
+            type: string
+        min_size:
+          type: string
+        max_size:
+          type: string
+    WatchlistInput:
+      type: object
+      required: [name, query]
+      properties:
+        name:
+          type: string
+        query:
+          type: string
+        interval_minutes:
+          type: integer
+          default: 60
+          minimum: 5
+        providers:
+          type: array
+          items:
+            type: string
+        min_size:
+          type: string
+        max_size:
+          type: string
+        notify_enabled:
+          type: boolean
+          default: true
+        enabled:
+          type: boolean
+          default: true
+        auto_enqueue:
+          type: boolean
+          default: false
+        filters_json:
+          type: string
+          description: Raw filters JSON (alternative to the explicit filter fields)
+    WatchlistRunResult:
+      type: object
+      properties:
+        watchlist_id:
+          type: integer
+          format: int64
+        watchlist_name:
+          type: string
+        all_packs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pack"
+        new_packs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pack"
+        enqueued:
+          type: integer
+          description: Packs auto-enqueued during this run
+        previous_fingerprint:
+          type: string
+        new_fingerprint:
+          type: string
+        has_changes:
+          type: boolean
+    ParseResponse:
+      type: object
+      properties:
+        parsed:
+          type: boolean
+        bot:
+          type: string
+        pack_number:
+          type: integer
+        pack_message:
+          type: string
+          example: "xdcc send #42"
+        original:
+          type: string
+        server_address:
+          type: string
+          description: Server where the bot was found via WHOIS (empty if not found)
+        error:
+          type: string
+          description: Present when parsed=false
+    Stats:
+      type: object
+      properties:
+        active_downloads:
+          type: integer
+        queued_downloads:
+          type: integer
+        total_completed:
+          type: integer
+          description: Total history records
+        connected_servers:
+          type: integer
+        total_downloaded_bytes:
+          type: integer
+          format: int64
+        average_speed_bps:
+          type: integer
+          format: int64
+        uptime_seconds:
+          type: integer
+          format: int64
+        disk_free_bytes:
+          type: integer
+          format: int64
+        disk_total_bytes:
+          type: integer
+          format: int64
+        started_at:
+          type: string
+          format: date-time
+        go_version:
+          type: string
+        os:
+          type: string
+    Status:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded]
+        warnings:
+          type: array
+          items:
+            type: string
+        info:
+          type: object
+          properties:
+            servers:
+              type: object
+              properties:
+                connected:
+                  type: integer
+                total:
+                  type: integer
+            active_downloads:
+              type: integer
+        uptime_seconds:
+          type: integer
+          format: int64
+        disk_free_bytes:
+          type: integer
+          format: int64
+        disk_total_bytes:
+          type: integer
+          format: int64
+        token_ttl_minutes:
+          type: integer
+        ui_theme:
+          type: string
+          enum: [dark, light]
+        messages_enabled:
+          type: boolean
+          description: Whether irc.enable_message_send is on
+    LogsResponse:
+      type: object
+      properties:
+        logs:
+          type: array
+          items:
+            type: object
+            properties:
+              timestamp:
+                type: string
+                format: date-time
+              level:
+                type: string
+                enum: [debug, info, warn, error]
+              message:
+                type: string
+        count:
+          type: integer

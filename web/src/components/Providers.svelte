@@ -3,6 +3,8 @@
   import { providers } from '../lib/stores.js';
   import { ProvidersAPI } from '../lib/api.js';
   import { addToast } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
 
   let loading = $state(true);
 
@@ -37,7 +39,7 @@
   async function toggleProvider(name, enabled) {
     try {
       await ProvidersAPI.toggle(name, enabled);
-      addToast(`${name}: ${enabled ? 'Enabled' : 'Disabled'}`, enabled ? 'success' : 'info');
+      addToast(enabled ? get(t)('prov.enabledToast', { name }) : get(t)('prov.disabledToast', { name }), enabled ? 'success' : 'info');
       await load();
     } catch (e) { addToast(e.message, 'error'); }
   }
@@ -51,25 +53,25 @@
 {:else}
   <div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
     <div class="stat-card">
-      <div class="stat-label">Total Providers</div>
+      <div class="stat-label">{$t('prov.total')}</div>
       <div class="stat-value">{$providers.length}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Healthy</div>
+      <div class="stat-label">{$t('prov.healthy')}</div>
       <div class="stat-value success">{ok.length}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Issues</div>
+      <div class="stat-label">{$t('prov.issues')}</div>
       <div class="stat-value" class:danger={failing.length > 0}>{failing.length}</div>
     </div>
   </div>
 
   <div class="card">
-    <div class="card-header"><span class="card-title">Provider Status</span></div>
+    <div class="card-header"><span class="card-title">{$t('prov.status')}</span></div>
     {#if $providers.length > 0}
       <div class="table-container">
         <table>
-          <thead><tr><th>Provider</th><th>Status</th><th>Enabled</th><th>Latency</th><th>Results</th><th>Actions</th></tr></thead>
+          <thead><tr><th>{$t('prov.provider')}</th><th>{$t('common.status')}</th><th>{$t('common.enabled')}</th><th>{$t('prov.latency')}</th><th>{$t('prov.results')}</th><th>{$t('common.actions')}</th></tr></thead>
           <tbody>
             {#each $providers as p}
               <tr>
@@ -79,13 +81,13 @@
                     <span class="text-muted">—</span>
                   {:else}
                     <span class="badge" class:badge-ok={p.status === 'ok' || p.status === 'healthy'} class:badge-danger={p.status !== 'ok' && p.status !== 'healthy'}>
-                      <span class="badge-dot"></span>{p.status || 'unknown'}
+                      <span class="badge-dot"></span>{p.status || $t('common.unknown')}
                     </span>
                   {/if}
                 </td>
                 <td>
                   <span class="badge" class:badge-ok={p.enabled !== false} class:badge-warning={p.enabled === false}>
-                    {p.enabled !== false ? 'Yes' : 'No'}
+                    {p.enabled !== false ? $t('common.yes') : $t('common.no')}
                   </span>
                 </td>
                 <td class="text-sm">{p.latency_ms ? `${p.latency_ms}ms` : '—'}</td>
@@ -93,7 +95,7 @@
                 <td>
                   <button class="btn btn-sm" class:btn-success={p.enabled === false} class:btn-warning={p.enabled !== false}
                     onclick={() => toggleProvider(p.name, p.enabled === false)}>
-                    {p.enabled !== false ? 'Disable' : 'Enable'}
+                    {p.enabled !== false ? $t('prov.disable') : $t('prov.enable')}
                   </button>
                 </td>
               </tr>
@@ -103,7 +105,7 @@
       </div>
     {:else}
       <div class="empty-state">
-        <div class="empty-state-text">No providers loaded</div>
+        <div class="empty-state-text">{$t('prov.noProviders')}</div>
       </div>
     {/if}
   </div>

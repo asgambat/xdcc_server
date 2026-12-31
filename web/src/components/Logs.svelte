@@ -1,6 +1,7 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import { sseClient, SystemAPI } from '../lib/api.js';
+  import { t } from '../lib/i18n.js';
 
   // ---- Configuration ----
   const MAX_LINES = 10000;
@@ -14,16 +15,29 @@
   // ---- Filter & count ----
   let filterText = $state('');
   let requestCount = $state(100);
+  let levelFilter = $state(['DEBUG', 'INFO', 'WARN', 'ERROR']);
 
-  // ---- Derived: filtered logs ----
+  function toggleLevel(lvl) {
+    if (levelFilter.includes(lvl)) {
+      // Keep at least one level selected so the view never goes blank by accident.
+      if (levelFilter.length === 1) return;
+      levelFilter = levelFilter.filter(l => l !== lvl);
+    } else {
+      levelFilter = [...levelFilter, lvl];
+    }
+  }
+
+  // ---- Derived: filtered logs (by level chips + text) ----
   let displayedLogs = $derived(
-    filterText.trim() === ''
-      ? logs
-      : logs.filter(entry => {
-          const lower = filterText.toLowerCase();
-          return entry.message.toLowerCase().includes(lower)
-              || entry.level.toLowerCase().includes(lower);
-        })
+    logs.filter(entry => {
+      const lvl = (entry.level || 'INFO').toUpperCase();
+      if (!levelFilter.includes(lvl)) return false;
+      const ft = filterText.trim();
+      if (ft === '') return true;
+      const lower = ft.toLowerCase();
+      return entry.message.toLowerCase().includes(lower)
+          || entry.level.toLowerCase().includes(lower);
+    })
   );
 
   // ---- Auto-scroll state ----
@@ -73,9 +87,12 @@
 
   function scrollToBottom() {
     if (containerEl) {
-      // Use requestAnimationFrame to ensure DOM is updated
+      // Use requestAnimationFrame to ensure DOM is updated, and re-check the
+      // ref inside the callback (the component may unmount before it fires).
       requestAnimationFrame(() => {
-        containerEl.scrollTop = containerEl.scrollHeight;
+        if (containerEl) {
+          containerEl.scrollTop = containerEl.scrollHeight;
+        }
       });
     }
   }
@@ -160,18 +177,18 @@
 <div class="log-viewer">
   <div class="log-toolbar">
     <div class="log-toolbar-left">
-      <span class="log-title">📜 Server Logs</span>
-      <span class="log-count">{logCount.toLocaleString()} lines</span>
+      <span class="log-title">{$t('logs.title')}</span>
+      <span class="log-count">{$t('logs.linesN', { n: logCount.toLocaleString() })}</span>
     </div>
     <div class="log-toolbar-center">
       <input
         type="text"
         class="log-filter-input"
-        placeholder="Filter logs..."
+        placeholder={$t('logs.filter')}
         bind:value={filterText}
       />
-      {#if filterText}
-        <span class="log-filter-count">{displayedLogs.length}/{logCount}</span>
+      {#if filterText || levelFilter.length < 4}
+        <span class="log-filter-count">{$t('logs.filterCount', { shown: displayedLogs.length, total: logCount })}</span>
       {/if}
       <form class="log-fetch-form" onsubmit={handleRequestCountSubmit}>
         <input
@@ -181,19 +198,35 @@
           max="2000"
           step="10"
           bind:value={requestCount}
-          title="Number of log lines to fetch"
+          title={$t('logs.fetchTitle')}
         />
-        <button type="submit" class="btn btn-sm btn-ghost" title="Fetch latest N log lines">↻ Fetch</button>
+        <button type="submit" class="btn btn-sm btn-ghost" title={$t('logs.fetchLatestTitle')}>{$t('logs.fetch')}</button>
       </form>
     </div>
     <div class="log-toolbar-right">
       <button class="btn btn-sm" class:btn-warning={paused} class:btn-ghost={!paused}
-              onclick={togglePause} title={paused ? 'Resume auto-scroll' : 'Pause auto-scroll'}>
-        {paused ? '▶ Resume' : '⏸ Pause'}
+              onclick={togglePause} title={paused ? $t('logs.resumeTitle') : $t('logs.pauseTitle')}>
+        {paused ? $t('logs.resume') : $t('logs.pause')}
       </button>
-      <button class="btn btn-sm btn-ghost" onclick={clearLogs} title="Clear logs">🗑️ Clear</button>
-      <button class="btn btn-sm btn-ghost" onclick={scrollToBottom} title="Scroll to bottom">⬇ Bottom</button>
+      <button class="btn btn-sm btn-ghost" onclick={clearLogs} title={$t('logs.clearTitle')}>{$t('logs.clear')}</button>
+      <button class="btn btn-sm btn-ghost" onclick={scrollToBottom} title={$t('logs.bottomTitle')}>{$t('logs.bottom')}</button>
     </div>
+  </div>
+
+  <!-- Level filter chips -->
+  <div class="log-level-bar">
+    <span class="log-level-label">{$t('logs.levels')}</span>
+    {#each ['DEBUG', 'INFO', 'WARN', 'ERROR'] as lvl}
+      <button
+        class="log-level-chip"
+        class:active={levelFilter.includes(lvl)}
+        onclick={() => toggleLevel(lvl)}
+        title={levelFilter.includes(lvl) ? $t('logs.hideLevel', { lvl }) : $t('logs.showLevel', { lvl })}
+      >{lvl}</button>
+    {/each}
+    {#if levelFilter.length < 4}
+      <button class="log-level-chip log-level-chip-all" onclick={() => { levelFilter = ['DEBUG', 'INFO', 'WARN', 'ERROR']; }} title={$t('logs.showAll')}>{$t('logs.all')}</button>
+    {/if}
   </div>
 
   <div
@@ -201,13 +234,13 @@
     bind:this={containerEl}
     onscroll={handleScroll}
     role="log"
-    aria-label="Server logs"
+    aria-label={$t('logs.aria')}
     aria-live="polite"
   >
     {#if logs.length === 0}
-      <div class="log-empty">Waiting for log entries...</div>
+      <div class="log-empty">{$t('logs.waiting')}</div>
     {:else if displayedLogs.length === 0}
-      <div class="log-empty">No log entries match filter "{filterText}"</div>
+      <div class="log-empty">{$t('logs.noMatch')}</div>
     {:else}
       {#each displayedLogs as entry, i (i)}
         <div class="log-line">
@@ -227,7 +260,7 @@
       onclick={togglePause}
       onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && togglePause()}
     >
-      ⏸ Scroll paused — click or press Enter/Space to resume
+      {$t('logs.scrollPaused')}
     </div>
   {/if}
 </div>
@@ -329,6 +362,50 @@
   .log-toolbar-right {
     display: flex;
     gap: 0.25rem;
+  }
+
+  .log-level-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.35rem 0.75rem;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    flex-wrap: wrap;
+  }
+
+  .log-level-label {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .log-level-chip {
+    padding: 0.15rem 0.55rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .log-level-chip:hover {
+    border-color: var(--text-muted);
+    color: var(--text-primary);
+  }
+
+  .log-level-chip.active {
+    border-color: var(--accent);
+    color: var(--accent-light);
+    background: var(--accent-glow);
+  }
+
+  .log-level-chip-all {
+    color: var(--text-muted);
   }
 
   .log-title {

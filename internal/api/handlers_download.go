@@ -417,3 +417,45 @@ func (a *API) handleSetDownloadPosition(w http.ResponseWriter, r *http.Request) 
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
+
+// =========================================================================
+// PATCH /api/downloads/:downloadID/swap
+// =========================================================================
+
+func (a *API) handleSwapDownloadPositions(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(chi.URLParam(r, "downloadID"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ID", "Invalid download ID")
+		return
+	}
+
+	var body struct {
+		TargetID int64 `json:"target_id"`
+	}
+	defer r.Body.Close()
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+	if body.TargetID <= 0 || body.TargetID == id {
+		writeError(w, http.StatusBadRequest, "INVALID_TARGET_ID", "target_id must be a positive integer different from the download being swapped")
+		return
+	}
+
+	// Verify both downloads exist so missing rows yield a clear 404.
+	if d, err := a.Store.GetDownload(r.Context(), id); err != nil || d == nil {
+		writeError(w, http.StatusNotFound, "DOWNLOAD_NOT_FOUND", fmt.Sprintf("Download %d not found", id))
+		return
+	}
+	if d, err := a.Store.GetDownload(r.Context(), body.TargetID); err != nil || d == nil {
+		writeError(w, http.StatusNotFound, "DOWNLOAD_NOT_FOUND", fmt.Sprintf("Download %d not found", body.TargetID))
+		return
+	}
+
+	if err := a.Store.SwapDownloadPriorities(r.Context(), id, body.TargetID); err != nil {
+		a.logAndError(w, http.StatusInternalServerError, "SWAP_PRIORITY_ERROR", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "swapped"})
+}

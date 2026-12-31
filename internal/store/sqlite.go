@@ -565,6 +565,32 @@ func (s *SQLiteStore) SetDownloadPriority(ctx context.Context, id int64, priorit
 	return err
 }
 
+// SwapDownloadPriorities atomically exchanges the priority values of two
+// downloads in a single transaction, so a queue reorder (drag & drop) can
+// never be observed half-applied. Both rows must exist.
+func (s *SQLiteStore) SwapDownloadPriorities(ctx context.Context, idA, idB int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // Rollback after Commit is a harmless no-op
+
+	var pA, pB int
+	if err := tx.QueryRowContext(ctx, `SELECT priority FROM downloads WHERE id=?`, idA).Scan(&pA); err != nil {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT priority FROM downloads WHERE id=?`, idB).Scan(&pB); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE downloads SET priority=? WHERE id=?`, pB, idA); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE downloads SET priority=? WHERE id=?`, pA, idB); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // IncrementDownloadRetry atomically increments the retry_count for a download.
 // This is used by handleFallback to track auto-retry attempts independently
 // of the queue-ordering priority field.

@@ -87,7 +87,11 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
-          go build -ldflags="-s -w -X main.version=${{ github.ref_name }}" \
+          LDFLAGS="-s -w"
+          if [ "${{ matrix.binary }}" = "xdcc-server" ]; then
+            LDFLAGS="-s -w -X main.Version=$(cat .version 2>/dev/null || echo dev)"
+          fi
+          go build -ldflags="${LDFLAGS}" \
             -o "${{ steps.binary_name.outputs.name }}" \
             ./cmd/${{ matrix.binary }}
 
@@ -148,7 +152,7 @@ jobs:
         id: archive
         shell: bash
         run: |
-          VERSION="${{ github.ref_name }}"
+          VERSION="$(cat .version 2>/dev/null || echo dev)"
           ARCHIVE_NAME="${{ matrix.binary }}-${VERSION}-${{ steps.platform.outputs.name }}"
           echo "name=${ARCHIVE_NAME}" >> $GITHUB_OUTPUT
 
@@ -181,6 +185,14 @@ jobs:
     needs: package-release
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        shell: bash
+        run: echo "version=$(cat .version 2>/dev/null || echo dev)" >> "$GITHUB_OUTPUT"
+
       - name: Download all release artifacts
         uses: actions/download-artifact@v4
         with:
@@ -232,5 +244,5 @@ jobs:
             
             Multi-architecture Docker images are also available:
             ```bash
-            docker pull ghcr.io/asgambat/xdcc_server:${{ github.ref_name }}
+            docker pull ghcr.io/asgambat/xdcc_server:${{ steps.version.outputs.version }}
             ```

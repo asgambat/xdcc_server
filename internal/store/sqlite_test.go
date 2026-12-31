@@ -558,6 +558,49 @@ func TestSetDownloadPriority(t *testing.T) {
 	}
 }
 
+func TestSwapDownloadPriorities(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	idA, _ := s.EnqueueDownload(context.Background(), DownloadRecord{
+		Bot: "BotA", ServerAddress: "irc.t.net", Channel: "#x", Filename: "a.mkv", FileSize: 1000,
+	})
+	idB, _ := s.EnqueueDownload(context.Background(), DownloadRecord{
+		Bot: "BotB", ServerAddress: "irc.t.net", Channel: "#x", Filename: "b.mkv", FileSize: 1000,
+	})
+	if err := s.SetDownloadPriority(context.Background(), idA, 100); err != nil {
+		t.Fatalf("SetDownloadPriority A: %v", err)
+	}
+	if err := s.SetDownloadPriority(context.Background(), idB, 50); err != nil {
+		t.Fatalf("SetDownloadPriority B: %v", err)
+	}
+
+	if err := s.SwapDownloadPriorities(context.Background(), idA, idB); err != nil {
+		t.Fatalf("SwapDownloadPriorities: %v", err)
+	}
+
+	a, _ := s.GetDownload(context.Background(), idA)
+	b, _ := s.GetDownload(context.Background(), idB)
+	if a.Priority != 50 {
+		t.Errorf("expected A priority 50, got %d", a.Priority)
+	}
+	if b.Priority != 100 {
+		t.Errorf("expected B priority 100, got %d", b.Priority)
+	}
+}
+
+func TestSwapDownloadPriorities_MissingDownload(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+
+	id, _ := s.EnqueueDownload(context.Background(), DownloadRecord{
+		Bot: "Bot", ServerAddress: "irc.t.net", Channel: "#x", Filename: "f.mkv", FileSize: 1000,
+	})
+	if err := s.SwapDownloadPriorities(context.Background(), id, 99999); err == nil {
+		t.Fatal("expected error when swapping with a non-existent download")
+	}
+}
+
 func TestBulkActionDownloads(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)

@@ -299,11 +299,12 @@ func TestWatchlistRunResult_NoChanges(t *testing.T) {
 
 // trackedWatchlistStore wraps a simple watchlist-aware mock for scheduler tests.
 type trackedWatchlistStore struct {
-	mu             sync.Mutex
-	enabledWLSets  []store.Watchlist
-	checkedCalls   []int64 // IDs passed to SetWatchlistChecked
-	getWLCallCount int
-	notifiedIDs    []int64
+	mu              sync.Mutex
+	enabledWLSets   []store.Watchlist
+	checkedCalls    []int64 // IDs passed to SetWatchlistChecked
+	getWLCallCount  int
+	notifiedIDs     []int64
+	enqueuedRecords []store.DownloadRecord // records passed to EnqueueDownload
 }
 
 func (m *trackedWatchlistStore) GetEnabledWatchlists(ctx context.Context) ([]store.Watchlist, error) {
@@ -381,7 +382,10 @@ func (m *trackedWatchlistStore) GetAutoJoinChannels(ctx context.Context) ([]stor
 	return nil, nil
 }
 func (m *trackedWatchlistStore) EnqueueDownload(ctx context.Context, d store.DownloadRecord) (int64, error) {
-	return 0, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.enqueuedRecords = append(m.enqueuedRecords, d)
+	return int64(len(m.enqueuedRecords)), nil
 }
 func (m *trackedWatchlistStore) GetDownload(ctx context.Context, id int64) (*store.DownloadRecord, error) {
 	return nil, nil
@@ -651,6 +655,49 @@ func TestRunWatchlist_NotifyEnabledNoNewPacks(t *testing.T) {
 	}
 	if atomic.LoadInt32(&callbackCount) != 0 {
 		t.Errorf("callback called %d times; expected 0 (no new packs)", callbackCount)
+	}
+}
+
+// TestEnqueueNewPacks_ChannelResolution verifies that auto-enqueued packs
+// use the canonical channel from entities.ResolveChannel (TLT/WeC bot
+// families) and an empty channel for unknown bots — never the hardcoded
+// "#xdcc" placeholder.
+func TestEnqueueNewPacks_ChannelResolution(t *testing.T) {
+	ms := &trackedWatchlistStore{}
+	agg := newTestAggregator(ms)
+
+	packs := []*entities.XDCCPack{
+		mkPackWithBot("a.mkv", 100, "TLT-SOME-BOT", 1),
+		mkPackWithBot("b.mkv", 100, "WeC|OTHER-BOT", 2),
+		mkPackWithBot("c.mkv", 100, "UnknownBot", 3),
+	}
+
+	n, err := agg.enqueueNewPacks(context.Background(), packs)
+	if err != nil {
+		t.Fatalf("enqueueNewPacks: %v", err)
+	}
+	if n != 3 {
+		t.Fatalf("expected 3 enqueued, got %d", n)
+	}
+
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	want := []struct{ bot, channel string }{
+		{"TLT-SOME-BOT", "#tlt@XDCC|Bots|Channel"},
+		{"WeC|OTHER-BOT", "#WeC@XDCC"},
+		{"UnknownBot", ""}, // empty → WHOIS discovery + bot-name slot key
+	}
+	if len(ms.enqueuedRecords) != len(want) {
+		t.Fatalf("expected %d enqueue calls, got %d", len(want), len(ms.enqueuedRecords))
+	}
+	for i, w := range want {
+		got := ms.enqueuedRecords[i]
+		if got.Bot != w.bot {
+			t.Errorf("record %d: bot = %q, want %q", i, got.Bot, w.bot)
+		}
+		if got.Channel != w.channel {
+			t.Errorf("record %d (%s): channel = %q, want %q", i, got.Bot, got.Channel, w.channel)
+		}
 	}
 }
 

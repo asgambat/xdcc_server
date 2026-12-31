@@ -3,6 +3,8 @@
   import { config, theme } from '../lib/stores.js';
   import { SystemAPI } from '../lib/api.js';
   import { addToast } from '../lib/stores.js';
+  import { t, lang, setLang } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
   import Modal from './Modal.svelte';
 
   let loading = $state(true);
@@ -70,12 +72,12 @@
       } else {
         console.warn('[Settings] loadConfig returned non-object cfg:', cfg);
         configLoadFailed = true;
-        addToast('Failed to load configuration — invalid response from server', 'error');
+        addToast(get(t)('settings.invalidResponse'), 'error');
       }
     } catch (e) {
       console.error('[Settings] loadConfig failed:', e.message);
       configLoadFailed = true;
-      addToast(`Failed to load configuration: ${e.message}`, 'error');
+      addToast(get(t)('settings.loadFailed', { msg: e.message }), 'error');
     }
   }
 
@@ -83,7 +85,7 @@
     try {
       yamlContent = await SystemAPI.rawConfig();
       yamlDirty = false;
-    } catch (e) { addToast(`Failed to load raw config: ${e.message}`, 'error'); }
+    } catch (e) { addToast(get(t)('settings.loadRawFailed', { msg: e.message }), 'error'); }
   }
 
   // ── Form tab actions ──
@@ -118,8 +120,8 @@
       await SystemAPI.updateConfig(fullConfig);
       config.set(fullConfig);
       editing = false;
-      addToast('Config saved', 'success');
-    } catch (e) { addToast(`Save failed: ${e.message}`, 'error'); }
+      addToast(get(t)('settings.configSaved'), 'success');
+    } catch (e) { addToast(get(t)('settings.saveFailed', { msg: e.message }), 'error'); }
   }
 
   // ── Advanced tab actions ──
@@ -131,8 +133,8 @@
       yamlDirty = false;
       // Reload the structured config to keep stores in sync
       await loadConfig();
-      addToast('Config saved (with .bak backup)', 'success');
-    } catch (e) { addToast(`Save failed: ${e.message}`, 'error'); }
+      addToast(get(t)('settings.configSavedBackup'), 'success');
+    } catch (e) { addToast(get(t)('settings.saveFailed', { msg: e.message }), 'error'); }
   }
 
   // ── Theme toggle ──
@@ -146,7 +148,7 @@
       // Use the dedicated theme endpoint — does not validate the full config.
       await SystemAPI.updateTheme(newTheme);
     } catch (e) {
-      addToast(`Theme saved locally but failed to persist: ${e.message}`, 'warning');
+      addToast(get(t)('settings.themeFailed', { msg: e.message }), 'warning');
     }
   }
 
@@ -156,25 +158,25 @@
       const data = await SystemAPI.exportData();
       exportData = JSON.stringify(data, null, 2);
       showExportModal = true;
-      addToast('Export ready', 'success');
+      addToast(get(t)('settings.exportReady'), 'success');
     } catch (e) { addToast(e.message, 'error'); }
   }
 
   async function doImport() {
-    const text = prompt('Paste JSON export data:');
+    const text = prompt(get(t)('settings.pasteExportPrompt'));
     if (!text) return;
     try {
       const parsed = JSON.parse(text);
       await SystemAPI.importData(parsed);
-      addToast('Import successful', 'success');
-    } catch (e) { addToast(`Import failed: ${e.message}`, 'error'); }
+      addToast(get(t)('settings.importOk'), 'success');
+    } catch (e) { addToast(get(t)('settings.importFailed', { msg: e.message }), 'error'); }
   }
 
   async function resetSetup() {
-    if (!confirm('This will reset the application setup. Continue?')) return;
+    if (!confirm(get(t)('settings.resetConfirm'))) return;
     try {
       await SystemAPI.bootstrap({ address: 'irc.rizon.net', port: 6667, channels: ['#linux'] });
-      addToast('Setup reset complete', 'success');
+      addToast(get(t)('settings.setupReset'), 'success');
     } catch (e) { addToast(e.message, 'error'); }
   }
 </script>
@@ -183,45 +185,50 @@
   <div class="spinner"></div>
 {:else if configLoadFailed}
   <div class="card">
-    <div class="card-header"><span class="card-title">⚠️ Configuration Unavailable</span></div>
+    <div class="card-header"><span class="card-title">{$t('settings.unavailable')}</span></div>
     <p class="text-sm text-muted mb-1">
-      Could not load the current configuration. This usually means you need to authenticate with an admin token.
+      {$t('settings.unavailableMsg')}
     </p>
     <p class="text-sm text-muted mb-1">
-      You can still use the Advanced (YAML) tab to view and edit the raw config file directly.
+      {$t('settings.unavailableMsg2')}
     </p>
-    <button class="btn" onclick={loadConfig}>↻ Try Again</button>
+    <button class="btn" onclick={loadConfig}>{$t('settings.tryAgain')}</button>
   </div>
 {:else}
   <div class="card mb-2">
-    <div class="card-header"><span class="card-title">🎨 Appearance</span></div>
+    <div class="card-header"><span class="card-title">{$t('settings.appearance')}</span></div>
     <div class="flex gap-1" style="align-items:center">
-      <span class="text-sm">Theme:</span>
+      <span class="text-sm">{$t('settings.theme')}</span>
       <button class="btn" onclick={toggleTheme}>
-        {$theme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode'}
+        {$theme === 'dark' ? $t('settings.lightMode') : $t('settings.darkMode')}
       </button>
+    </div>
+    <div class="flex gap-1 mt-1" style="align-items:center">
+      <span class="text-sm">{$t('settings.language')}</span>
+      <button class="btn" class:btn-primary={$lang === 'en'} onclick={() => setLang('en')}>{$t('settings.languageEn')}</button>
+      <button class="btn" class:btn-primary={$lang === 'it'} onclick={() => setLang('it')}>{$t('settings.languageIt')}</button>
     </div>
   </div>
 
   <!-- ── Configuration tabs ── -->
   <div class="card mb-2">
     <div class="card-header">
-      <span class="card-title">⚙️ Configuration</span>
+      <span class="card-title">{$t('settings.configuration')}</span>
       <div class="btn-group">
         {#if editing}
-          <button class="btn btn-sm btn-primary" onclick={saveForm}>Save</button>
-          <button class="btn btn-sm btn-ghost" onclick={() => { editing = false; loadConfig(); }}>Cancel</button>
+          <button class="btn btn-sm btn-primary" onclick={saveForm}>{$t('common.save')}</button>
+          <button class="btn btn-sm btn-ghost" onclick={() => { editing = false; loadConfig(); }}>{$t('common.cancel')}</button>
         {:else}
-          <button class="btn btn-sm btn-primary" onclick={startEdit}>Edit</button>
-          <button class="btn btn-sm btn-ghost" onclick={loadConfig}>Refresh</button>
+          <button class="btn btn-sm btn-primary" onclick={startEdit}>{$t('common.edit')}</button>
+          <button class="btn btn-sm btn-ghost" onclick={loadConfig}>{$t('common.refresh')}</button>
         {/if}
       </div>
     </div>
 
     <!-- Tab selector -->
     <div class="tab-bar">
-      <button class="tab-btn" class:active={activeTab === 'form'} onclick={() => { activeTab = 'form'; if (!$config && !loadingConfig) { loadingConfig = true; loadConfig().finally(() => loadingConfig = false); } }}>📋 Form</button>
-      <button class="tab-btn" class:active={activeTab === 'advanced'} onclick={() => { activeTab = 'advanced'; if (!yamlContent) loadRawYAML(); }}>📝 Advanced (YAML)</button>
+      <button class="tab-btn" class:active={activeTab === 'form'} onclick={() => { activeTab = 'form'; if (!$config && !loadingConfig) { loadingConfig = true; loadConfig().finally(() => loadingConfig = false); } }}>{$t('settings.formTab')}</button>
+      <button class="tab-btn" class:active={activeTab === 'advanced'} onclick={() => { activeTab = 'advanced'; if (!yamlContent) loadRawYAML(); }}>{$t('settings.advancedTab')}</button>
     </div>
 
     <!-- ── Tab: Form ── -->
@@ -230,27 +237,27 @@
         {#if editing}
           <div class="form-grid">
             <div class="form-group">
-              <label class="form-label" for="f-irc-nick">IRC Nickname</label>
+              <label class="form-label" for="f-irc-nick">{$t('settings.ircNick')}</label>
               <input class="form-input" id="f-irc-nick" bind:value={formIrcNick} placeholder="xdcc-user" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-http-port">HTTP Port</label>
+              <label class="form-label" for="f-http-port">{$t('settings.httpPort')}</label>
               <input class="form-input" id="f-http-port" type="number" min="1" max="65535" bind:value={formHttpPort} />
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-bind-addr">Bind Address</label>
+              <label class="form-label" for="f-bind-addr">{$t('settings.bindAddr')}</label>
               <input class="form-input" id="f-bind-addr" bind:value={formBindAddr} placeholder="127.0.0.1" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-max-parallel">Max Parallel Downloads</label>
+              <label class="form-label" for="f-max-parallel">{$t('settings.maxParallel')}</label>
               <input class="form-input" id="f-max-parallel" type="number" min="1" max="50" bind:value={formMaxParallel} />
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-max-rate">Max Download Rate (B/s)</label>
-              <input class="form-input" id="f-max-rate" type="number" min="0" bind:value={formMaxRateBPS} placeholder="0 = unlimited" />
+              <label class="form-label" for="f-max-rate">{$t('settings.maxRate')}</label>
+              <input class="form-input" id="f-max-rate" type="number" min="0" bind:value={formMaxRateBPS} placeholder={$t('settings.maxRatePlaceholder')} />
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-conflict">Conflict Policy</label>
+              <label class="form-label" for="f-conflict">{$t('settings.conflictPolicy')}</label>
               <select class="form-input" id="f-conflict" bind:value={formConflictPolicy}>
                 <option value="skip">Skip</option>
                 <option value="overwrite">Overwrite</option>
@@ -258,22 +265,22 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-fallback">Fail Fallback</label>
+              <label class="form-label" for="f-fallback">{$t('settings.failFallback')}</label>
               <select class="form-input" id="f-fallback" bind:value={formFailFallback}>
                 <option value="suggest_only">Suggest Only</option>
                 <option value="auto_retry_best">Auto Retry Best</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-dest">Download Dest Dir</label>
+              <label class="form-label" for="f-dest">{$t('settings.destDir')}</label>
               <input class="form-input" id="f-dest" bind:value={formDestDir} placeholder="./downloads/complete" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-tmp">Download Temp Dir</label>
+              <label class="form-label" for="f-tmp">{$t('settings.tempDir')}</label>
               <input class="form-input" id="f-tmp" bind:value={formTempDir} placeholder="./downloads/tmp" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="f-loglevel">Log Level</label>
+              <label class="form-label" for="f-loglevel">{$t('settings.logLevel')}</label>
               <select class="form-input" id="f-loglevel" bind:value={formLogLevel}>
                 <option value="debug">Debug</option>
                 <option value="info">Info</option>
@@ -285,16 +292,16 @@
         {:else}
           <!-- Display mode: use reactive config store values directly, fall back to form state if available -->
           <div class="form-grid">
-            <div class="form-group"><span class="form-label">IRC Nickname</span><span class="text-sm">{$config?.irc?.nickname || formIrcNick || '—'}</span></div>
-            <div class="form-group"><span class="form-label">HTTP Port</span><span class="text-sm">{$config?.http?.port ?? formHttpPort ?? '—'}</span></div>
-            <div class="form-group"><span class="form-label">Bind Address</span><span class="text-sm">{$config?.http?.bind_address || formBindAddr || '—'}</span></div>
-            <div class="form-group"><span class="form-label">Max Parallel</span><span class="text-sm">{$config?.download?.max_parallel_total ?? formMaxParallel ?? '—'}</span></div>
-            <div class="form-group"><span class="form-label">Max Rate (B/s)</span><span class="text-sm">{$config?.download?.max_rate_bps ?? formMaxRateBPS ?? '—'}</span></div>
-            <div class="form-group"><span class="form-label">Conflict Policy</span><span class="text-sm">{$config?.download?.conflict_policy || formConflictPolicy || '—'}</span></div>
-            <div class="form-group"><span class="form-label">Fail Fallback</span><span class="text-sm">{$config?.download?.fail_fallback || formFailFallback || '—'}</span></div>
-            <div class="form-group"><span class="form-label">Dest Dir</span><span class="text-sm">{$config?.download?.dest_dir || formDestDir || '—'}</span></div>
-            <div class="form-group"><span class="form-label">Temp Dir</span><span class="text-sm">{$config?.download?.temp_dir || formTempDir || '—'}</span></div>
-            <div class="form-group"><span class="form-label">Log Level</span><span class="text-sm">{$config?.logging?.level || formLogLevel || '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.ircNick')}</span><span class="text-sm">{$config?.irc?.nickname || formIrcNick || '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.httpPort')}</span><span class="text-sm">{$config?.http?.port ?? formHttpPort ?? '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.bindAddr')}</span><span class="text-sm">{$config?.http?.bind_address || formBindAddr || '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.maxParallel')}</span><span class="text-sm">{$config?.download?.max_parallel_total ?? formMaxParallel ?? '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.maxRate')}</span><span class="text-sm">{$config?.download?.max_rate_bps ?? formMaxRateBPS ?? '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.conflictPolicy')}</span><span class="text-sm">{$config?.download?.conflict_policy || formConflictPolicy || '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.failFallback')}</span><span class="text-sm">{$config?.download?.fail_fallback || formFailFallback || '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.destDir')}</span><span class="text-sm">{$config?.download?.dest_dir || formDestDir || '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.tempDir')}</span><span class="text-sm">{$config?.download?.temp_dir || formTempDir || '—'}</span></div>
+            <div class="form-group"><span class="form-label">{$t('settings.logLevel')}</span><span class="text-sm">{$config?.logging?.level || formLogLevel || '—'}</span></div>
           </div>
         {/if}
       </div>
@@ -302,20 +309,19 @@
       <!-- ── Tab: Advanced (YAML) ── -->
       <div class="tab-content">
         <p class="text-xs text-muted mb-1">
-          ⚠️ Edit the raw <code>config.yaml</code> directly. A <code>.bak</code> backup is created automatically before each save.
-          Syntax errors are caught before writing to disk.
+          {$t('settings.yamlWarning')}
         </p>
         <textarea
           class="form-input yaml-editor"
           bind:value={yamlContent}
           oninput={onYAMLInput}
           spellcheck="false"
-          placeholder="Loading raw config..."
+          placeholder={$t('settings.loadingRaw')}
         ></textarea>
         <div class="flex" style="justify-content:flex-end;margin-top:0.5rem">
-          <button class="btn btn-sm btn-ghost" onclick={loadRawYAML}>↻ Reload</button>
+          <button class="btn btn-sm btn-ghost" onclick={loadRawYAML}>{$t('settings.reload')}</button>
           <button class="btn btn-sm btn-primary" onclick={saveYAML} disabled={!yamlDirty}>
-            💾 Save to disk
+            {$t('settings.saveToDisk')}
           </button>
         </div>
       </div>
@@ -324,25 +330,25 @@
 
   <!-- ── Data Management ── -->
   <div class="card mb-2">
-    <div class="card-header"><span class="card-title">📋 Data Management</span></div>
+    <div class="card-header"><span class="card-title">{$t('settings.dataManagement')}</span></div>
     <div class="btn-group">
-      <button class="btn btn-sm btn-primary" onclick={doExport}>📤 Export</button>
-      <button class="btn btn-sm btn-warning" onclick={doImport}>📥 Import</button>
+      <button class="btn btn-sm btn-primary" onclick={doExport}>{$t('settings.export')}</button>
+      <button class="btn btn-sm btn-warning" onclick={doImport}>{$t('settings.import')}</button>
     </div>
   </div>
 
-  <Modal title="Export Data" visible={showExportModal} on:close={() => showExportModal = false}>
+  <Modal title={$t('settings.exportData')} visible={showExportModal} on:close={() => showExportModal = false}>
     <pre style="max-height:300px;overflow:auto;background:var(--bg-input);padding:0.75rem;border-radius:var(--radius);font-size:0.8rem">{exportData}</pre>
     <div class="modal-actions">
-      <button class="btn btn-sm btn-primary" onclick={() => navigator.clipboard.writeText(exportData)}>Copy to Clipboard</button>
+      <button class="btn btn-sm btn-primary" onclick={() => navigator.clipboard.writeText(exportData)}>{$t('settings.copy')}</button>
     </div>
   </Modal>
 
   <!-- ── Danger Zone ── -->
   <div class="card">
-    <div class="card-header"><span class="card-title">⚠️ Danger Zone</span></div>
-    <p class="text-sm text-muted mb-1">Reset the application to initial setup state. This will clear servers and configurations.</p>
-    <button class="btn btn-sm btn-danger" onclick={resetSetup}>🔄 Reset Setup</button>
+    <div class="card-header"><span class="card-title">{$t('settings.dangerZone')}</span></div>
+    <p class="text-sm text-muted mb-1">{$t('settings.dangerZoneMsg')}</p>
+    <button class="btn btn-sm btn-danger" onclick={resetSetup}>{$t('settings.resetSetup')}</button>
   </div>
 {/if}
 

@@ -97,10 +97,9 @@ jobs:
         working-directory: ./web
         run: npm run check
 
-      - name: Run frontend tests if available
+      - name: Run frontend tests
         working-directory: ./web
-        run: npm test 2>/dev/null || echo "No frontend tests script found, skipping..."
-        continue-on-error: true
+        run: npm test
 
       - name: Set final status
         id: final-status

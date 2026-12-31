@@ -1,4 +1,4 @@
-// Package bridge forwards internal events (IRC manager, download queue) to the
+// Package bridge forwards internal events (IRC manager, download queue, watchlists) to the
 // SSE hub for real-time delivery to web clients. Extracted from cmd/xdcc-server/main.go
 // to keep the daemon entrypoint focused on orchestration.
 package bridge
@@ -35,6 +35,22 @@ func New(sseHub *sse.Hub, logger *logging.Logger) *EventBridge {
 
 // Hub returns the underlying SSE hub (needed for the log broadcaster setup).
 func (b *EventBridge) Hub() *sse.Hub { return b.sseHub }
+
+// ---------------------------------------------------------------------------
+// Watchlist event publishing
+// ---------------------------------------------------------------------------
+
+// PublishWatchlistResults publishes a watchlist_new_results SSE event.
+// This is called by the search aggregator callback when a watchlist finds new packs.
+func (b *EventBridge) PublishWatchlistResults(name string, newPacks, enqueued int, query string) {
+	b.sseHub.Publish(sse.EventWatchlistNewResults, map[string]interface{}{
+		"watchlist_name": name,
+		"new_packs":      newPacks,
+		"enqueued":       enqueued,
+		"query":          query,
+		"timestamp":      time.Now().Unix(),
+	})
+}
 
 // ---------------------------------------------------------------------------
 // IRC event forwarding

@@ -4,6 +4,8 @@
   import { ServersAPI, DownloadsAPI, sseClient } from '../lib/api.js';
   import { formatBytes, formatSpeed, formatUptime, formatETA, statusBadge } from '../lib/utils.js';
   import { addToast } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
+  import { get } from 'svelte/store';
 
   let connectingServers = $state(new Set());
   // Timeout IDs for connect fallback (if SSE doesn't respond within 15s)
@@ -29,7 +31,7 @@
       if (serverId && connectingServers.has(serverId)) {
         onConnectResolved(serverId);
         const addr = data.server_addr || '';
-        addToast(addr ? `Connected to ${addr}` : 'Server connected', 'success');
+        addToast(addr ? get(t)('dash.connectedTo', { addr }) : get(t)('dash.serverConnected'), 'success');
       }
     });
 
@@ -38,7 +40,7 @@
       if (serverId && connectingServers.has(serverId)) {
         onConnectResolved(serverId);
         const addr = data.server_addr || '';
-        addToast(addr ? `Connection to ${addr} failed` : 'Connection failed', 'error');
+        addToast(addr ? get(t)('dash.connectionFailedTo', { addr }) : get(t)('dash.connectionFailed'), 'error');
       }
     });
   });
@@ -100,13 +102,13 @@
     connectingServers = new Set([...connectingServers].filter(x => x !== id));
     try {
       await ServersAPI.disconnect(id);
-      addToast('Server disconnected', 'info');
+      addToast(get(t)('dash.serverDisconnected'), 'info');
       await loadServers();
     } catch (e) { addToast(e.message, 'error'); }
   }
 
   async function stopAll() {
-    if (!window.confirm('Stop everything? This will pause all downloads and disconnect from all servers.')) return;
+    if (!window.confirm(get(t)('dash.stopAllConfirm'))) return;
     const dlIds = $downloads.filter(d => d.status === 'downloading' || d.status === 'queued').map(d => d.id);
     const svIds = $servers.filter(s => s.status === 'connected').map(s => s.id);
 
@@ -121,8 +123,8 @@
     if (dlIds.length > 0) {
       try {
         await DownloadsAPI.bulk(dlIds, 'pause');
-        messages.push(`Paused ${dlIds.length} downloads`);
-      } catch (e) { messages.push(`Download pause failed: ${e.message}`); }
+        messages.push(get(t)('dash.pausedN', { n: dlIds.length }));
+      } catch (e) { messages.push(get(t)('dash.pauseFailed', { msg: e.message })); }
     }
 
     // Disconnect all servers
@@ -131,12 +133,12 @@
         await ServersAPI.disconnect(id);
       } catch (e) { /* best-effort */ }
     }
-    if (svIds.length > 0) messages.push(`Disconnected ${svIds.length} servers`);
+    if (svIds.length > 0) messages.push(get(t)('dash.disconnectedN', { n: svIds.length }));
 
     if (messages.length > 0) {
       addToast(messages.join(' — '), 'success');
     } else {
-      addToast('Nothing to stop', 'info');
+      addToast(get(t)('dash.nothingToStop'), 'info');
     }
 
     await loadServers();
@@ -149,10 +151,10 @@
 
   // Completed card: rotates through day / week / month / year on click
   const PERIODS = [
-    { key: 'day',   label: 'Completed Today',   ms: 86400000 },
-    { key: 'week',  label: 'Completed This Week',  ms: 7 * 86400000 },
-    { key: 'month', label: 'Completed This Month', ms: 30 * 86400000 },
-    { key: 'year',  label: 'Completed This Year',  ms: 365 * 86400000 },
+    { key: 'day',   labelKey: 'dash.completedToday',   ms: 86400000 },
+    { key: 'week',  labelKey: 'dash.completedWeek',  ms: 7 * 86400000 },
+    { key: 'month', labelKey: 'dash.completedMonth', ms: 30 * 86400000 },
+    { key: 'year',  labelKey: 'dash.completedYear',  ms: 365 * 86400000 },
   ];
   let completedPeriodIdx = $state(0);
 
@@ -202,31 +204,31 @@
 
 <div style="display:flex; align-items:center; justify-content:flex-end; margin-bottom:1rem">
     {#if $downloads.filter(d => d.status === 'downloading' || d.status === 'queued').length > 0 || $servers.filter(s => s.status === 'connected').length > 0}
-      <button class="btn btn-danger" onclick={stopAll}>Stop All</button>
+      <button class="btn btn-danger" onclick={stopAll}>{$t('dash.stopAll')}</button>
     {/if}
   </div>
 
 <div class="stats-grid">
   <div class="stat-card">
-    <div class="stat-label">Servers Online</div>
+    <div class="stat-label">{$t('dash.serversOnline')}</div>
     <div class="stat-value" class:success={connectedCount > 0} class:warning={connectedCount === 0} bind:this={pulseRefServers}>
       {connectedCount}/{serverTotal}
     </div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">Active Downloads</div>
+    <div class="stat-label">{$t('dash.activeDownloads')}</div>
     <div class="stat-value info" bind:this={pulseRefActive}>{$activeDownloads.length}</div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">Queued</div>
+    <div class="stat-label">{$t('dash.queued')}</div>
     <div class="stat-value warning" bind:this={pulseRefQueued}>{Math.max(0, $downloads.filter(d => d.status === 'queued').length)}</div>
   </div>
   <div class="stat-card stat-card-clickable" role="button" tabindex="0"
        onclick={toggleCompletedPeriod}
        onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCompletedPeriod(); } }}
-       title="Click to cycle: Today → Week → Month → Year">
+       title={$t('dash.completedPeriodTitle')}>
     <div class="stat-label">
-      {PERIODS[completedPeriodIdx].label}
+      {$t(PERIODS[completedPeriodIdx].labelKey)}
       <span class="stat-label-hint">↻</span>
     </div>
     <div class="stat-value success" bind:this={pulseRefCompleted}>{completedCount}</div>
@@ -235,22 +237,22 @@
 
 <div class="stats-grid">
   <div class="stat-card">
-    <div class="stat-label">Total Downloaded</div>
+    <div class="stat-label">{$t('dash.totalDownloaded')}</div>
     <div class="stat-value" bind:this={pulseRefBytes}>{formatBytes(s.total_downloaded_bytes || 0)}</div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">Download Speed</div>
+    <div class="stat-label">{$t('dash.downloadSpeed')}</div>
     <div class="stat-value" bind:this={pulseRefSpeed}>{formatSpeed(s.average_speed_bps || 0)}</div>
     <div class="stat-sub" class:stat-sub-live={$activeDownloads.length > 0}>
-      {$activeDownloads.length > 0 ? 'live' : 'media storica'}
+      {$activeDownloads.length > 0 ? $t('dash.live') : $t('dash.historicalAvg')}
     </div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">Server Uptime</div>
+    <div class="stat-label">{$t('dash.serverUptime')}</div>
     <div class="stat-value" bind:this={pulseRefUptime}>{formatUptime(s.uptime_seconds || st.uptime_seconds || 0)}</div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">Disk Free</div>
+    <div class="stat-label">{$t('dash.diskFree')}</div>
     <div class="stat-value" bind:this={pulseRefDisk}>{formatBytes(s.disk_free_bytes || st.disk_free_bytes || 0)}</div>
   </div>
 </div>
@@ -258,15 +260,15 @@
 {#if $activeDownloads.length > 0}
   <div class="card mt-2">
     <div class="card-header">
-      <span class="card-title">⬇️ Currently Downloading</span>
+      <span class="card-title">{$t('dash.currentlyDownloading')}</span>
     </div>
     <div class="table-container">
       <table>
-        <thead><tr><th>File</th><th class="hide-mobile">Bot</th><th class="hide-mobile">Progress</th><th class="hide-mobile">Speed</th><th>ETA</th></tr></thead>
+        <thead><tr><th>{$t('common.file')}</th><th class="hide-mobile">{$t('common.bot')}</th><th class="hide-mobile">{$t('common.progress')}</th><th class="hide-mobile">{$t('common.speed')}</th><th>{$t('common.eta')}</th></tr></thead>
         <tbody>
           {#each $activeDownloads as d (d.id)}
             <tr>
-              <td class="truncate" style="max-width:250px">{d.filename || 'Unknown'}</td>
+              <td class="truncate" style="max-width:250px">{d.filename || $t('common.unknown')}</td>
               <td class="hide-mobile">{d.bot || '—'}</td>
               <td class="hide-mobile" style="min-width:140px">
                 <div class="text-sm" style="display:flex;justify-content:space-between">
@@ -289,13 +291,13 @@
 
 <div class="card mt-2">
   <div class="card-header">
-    <span class="card-title">🖥️ Servers</span>
-    <button class="btn btn-sm btn-primary" onclick={() => navigateTo('servers')}>Manage</button>
+    <span class="card-title">{$t('dash.servers')}</span>
+    <button class="btn btn-sm btn-primary" onclick={() => navigateTo('servers')}>{$t('dash.manage')}</button>
   </div>
   {#if $servers.length > 0}
     <div class="table-container">
       <table>
-        <thead><tr><th>Server</th><th class="hide-mobile">Status</th><th class="hide-mobile">Channels</th><th class="hide-mobile">Uptime</th><th>Actions</th></tr></thead>
+        <thead><tr><th>{$t('common.server')}</th><th class="hide-mobile">{$t('common.status')}</th><th class="hide-mobile">{$t('dash.channels')}</th><th class="hide-mobile">{$t('dash.uptime')}</th><th>{$t('common.actions')}</th></tr></thead>
         <tbody>
           {#each $servers as srv}
             <tr>
@@ -305,11 +307,11 @@
               <td class="hide-mobile">{formatUptime(srv.uptime_seconds || 0)}</td>
               <td>
                 {#if connectingServers.has(srv.id)}
-                  <button class="btn btn-sm btn-success" disabled>Connecting...</button>
+                  <button class="btn btn-sm btn-success" disabled>{$t('dash.connecting')}</button>
                 {:else if srv.status !== 'connected'}
-                  <button class="btn btn-sm btn-success" onclick={() => connectServer(srv.id)}>Connect</button>
+                  <button class="btn btn-sm btn-success" onclick={() => connectServer(srv.id)}>{$t('dash.connect')}</button>
                 {:else}
-                  <button class="btn btn-sm btn-danger" onclick={() => disconnectServer(srv.id)}>Disconnect</button>
+                  <button class="btn btn-sm btn-danger" onclick={() => disconnectServer(srv.id)}>{$t('dash.disconnect')}</button>
                 {/if}
               </td>
             </tr>
@@ -318,7 +320,7 @@
       </table>
     </div>
   {:else}
-    <div class="empty-state"><div class="empty-state-text">No servers configured</div></div>
+    <div class="empty-state"><div class="empty-state-text">{$t('dash.noServers')}</div></div>
   {/if}
 </div>
 
