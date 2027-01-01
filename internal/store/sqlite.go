@@ -663,6 +663,20 @@ func (s *SQLiteStore) GetTotalDownloadedBytes(ctx context.Context) (int64, error
 	return 0, nil
 }
 
+// CountCompletedSince returns the number of completed downloads whose
+// completed_at is at or after the given time.
+func (s *SQLiteStore) CountCompletedSince(ctx context.Context, since time.Time) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM downloads WHERE status = 'completed' AND completed_at >= ?`,
+		since.UTC().Format("2006-01-02 15:04:05"),
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting completed downloads since %s: %w", since.UTC().Format(time.RFC3339), err)
+	}
+	return count, nil
+}
+
 func (s *SQLiteStore) GetDownloadHistory(ctx context.Context, page, pageSize int, filter HistoryFilter) ([]DownloadRecord, int, error) {
 	whereClauses := []string{}
 	args := []any{}

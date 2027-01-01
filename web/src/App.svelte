@@ -407,6 +407,27 @@
       downloads.update($dls => $dls.filter(d => d.id !== id));
     }
 
+    // Helper: insert or merge a fetched download record, keyed by id.
+    // A fetched record can be stale (the request may run while the download is
+    // moving queue → downloading): never move an existing entry back to
+    // "queued", and never re-add a download that already finished.
+    const FINISHED_STATUSES = ['completed', 'failed', 'skipped_existing'];
+    function upsertDownload(dl, statusOverride) {
+      if (!dl || dl.id == null || FINISHED_STATUSES.includes(dl.status)) return;
+      downloads.update($dls => {
+        const idx = $dls.findIndex(d => d.id === dl.id);
+        if (idx < 0) {
+          return [...$dls, { ...dl, ...(statusOverride ? { status: statusOverride } : {}) }];
+        }
+        const existing = $dls[idx];
+        let status = existing.status === 'queued' ? dl.status : existing.status;
+        if (statusOverride) status = statusOverride;
+        const next = [...$dls];
+        next[idx] = { ...dl, ...existing, status };
+        return next;
+      });
+    }
+
     // ── Direct store updates (SSE payload has all needed data) ──
 
     sseClient.on('download_progress', (d) => {
@@ -431,13 +452,7 @@
       });
       if (!downloadFound) {
         DownloadsAPI.get(d.download_id).then(dl => {
-          if (dl) {
-            downloads.update($dls => {
-              const idx = $dls.findIndex(d => d.id === dl.id);
-              if (idx >= 0) return [...$dls.slice(0, idx), { ...$dls[idx], ...dl, status: 'downloading' }, ...$dls.slice(idx + 1)];
-              return [...$dls, { ...dl, status: 'downloading' }];
-            });
-          }
+          upsertDownload(dl, 'downloading');
         }).catch(() => {});
       }
     });
@@ -482,17 +497,7 @@
         for (const id of ids) {
           try {
             const dl = await DownloadsAPI.get(id);
-            if (dl) {
-              downloads.update($dls => {
-                const idx = $dls.findIndex(d => d.id === id);
-                if (idx >= 0) {
-                  const next = [...$dls];
-                  next[idx] = { ...next[idx], ...dl };
-                  return next;
-                }
-                return [...$dls, dl];
-              });
-            }
+            upsertDownload(dl);
           } catch { /* transient — download will appear on next full refresh */ }
         }
       }, 300);
@@ -644,6 +649,9 @@
       {/if}
     </button>
     <div class="header-title">XDCC Manager</div>
+    {#if $version}
+      <div class="header-version" title={$t('sidebar.serverVersion')}>v{$version}</div>
+    {/if}
   </div>
 
   <main class="main-content">
@@ -767,6 +775,14 @@
     font-weight: 700;
     margin-left: 1rem;
     color: var(--text-primary);
+  }
+  .header-version {
+    margin-left: auto;
+    padding-right: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
   }
   .hamburger { 
     display: none; 

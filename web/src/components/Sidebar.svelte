@@ -108,8 +108,7 @@
     min-height: var(--header-height);
   }
   @media (max-width: 768px) {
-    .logo-group { display: none; }
-    .sidebar-header { justify-content: flex-end; }
+    .sidebar-header { justify-content: space-between; }
   }
   .sidebar-logo {
     width: 32px; height: 32px;

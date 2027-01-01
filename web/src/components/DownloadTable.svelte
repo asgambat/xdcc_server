@@ -118,19 +118,19 @@
             <td>
               <div class="btn-group">
                 {#if item.status === 'queued' || item.status === 'paused'}
-                  <button class="btn btn-sm btn-ghost" onclick={() => handleMoveUp(item.id)} title={$t('dt.moveUp')}>↑</button>
-                  <button class="btn btn-sm btn-ghost" onclick={() => handleMoveDown(item.id)} title={$t('dt.moveDown')}>↓</button>
+                  <button class="btn btn-icon" onclick={() => handleMoveUp(item.id)} title={$t('dt.moveUp')}>↑</button>
+                  <button class="btn btn-icon" onclick={() => handleMoveDown(item.id)} title={$t('dt.moveDown')}>↓</button>
                 {/if}
                 {#if item.status === 'downloading'}
-                  <button class="btn btn-sm btn-warning" onclick={() => handlePause(item.id)} title={$t('common.pause')}>⏸️</button>
+                  <button class="btn btn-icon" onclick={() => handlePause(item.id)} title={$t('common.pause')}>⏸</button>
                 {/if}
                 {#if item.status === 'paused'}
-                  <button class="btn btn-sm btn-success" onclick={() => handleResume(item.id)} title={$t('common.resume')}>▶️</button>
+                  <button class="btn btn-icon" onclick={() => handleResume(item.id)} title={$t('common.resume')}>▶</button>
                 {/if}
                 {#if ['failed', 'skipped_existing', 'completed'].includes(item.status)}
-                  <button class="btn btn-sm btn-primary" onclick={() => handleRetry(item.id)} title={$t('common.retry')}>🔄</button>
+                  <button class="btn btn-icon" onclick={() => handleRetry(item.id)} title={$t('common.retry')}>🔄</button>
                 {/if}
-                <button class="btn btn-sm btn-ghost" onclick={() => handleRemove(item.id)} title={$t('common.remove')}>🗑️</button>
+                <button class="btn btn-icon" onclick={() => handleRemove(item.id)} title={$t('common.remove')}>🗑️</button>
               </div>
             </td>
           </tr>
@@ -148,7 +148,7 @@
               {/if}
               <strong class="truncate" style="min-width:0">{item.filename || $t('common.unknown')}</strong>
             </div>
-            <button class="btn btn-sm btn-ghost" onclick={() => handleRemove(item.id)}>🗑️</button>
+            <button class="btn btn-icon" onclick={() => handleRemove(item.id)} title={$t('common.remove')}>🗑️</button>
           </div>
           <div class="card-row">
             <span class="text-sm">{$t('common.bot')}: {item.bot || '—'}</span>
@@ -167,11 +167,11 @@
             <span class="text-sm">{formatSpeed(item.speed_bps)} | {formatETA(item.file_size - item.progress_bytes, item.speed_bps)}</span>
             <div class="btn-group">
                 {#if item.status === 'downloading'}
-                  <button class="btn btn-sm btn-warning" onclick={() => handlePause(item.id)}>⏸️</button>
+                  <button class="btn btn-icon" onclick={() => handlePause(item.id)} title={$t('common.pause')}>⏸</button>
                 {:else if item.status === 'paused'}
-                  <button class="btn btn-sm btn-success" onclick={() => handleResume(item.id)}>▶️</button>
+                  <button class="btn btn-icon" onclick={() => handleResume(item.id)} title={$t('common.resume')}>▶</button>
                 {:else if ['failed', 'skipped_existing', 'completed'].includes(item.status)}
-                  <button class="btn btn-sm btn-primary" onclick={() => handleRetry(item.id)}>🔄</button>
+                  <button class="btn btn-icon" onclick={() => handleRetry(item.id)} title={$t('common.retry')}>🔄</button>
                 {/if}
             </div>
           </div>

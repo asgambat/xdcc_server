@@ -495,7 +495,7 @@
                   <td>
                     <div class="btn-group">
                       <button class="btn btn-sm btn-primary" onclick={() => retryDownload(d.id)} title={$t('common.retry')}>🔄</button>
-                      <button class="btn btn-sm btn-ghost" onclick={() => removeDownload(d.id)} title={$t('common.remove')}>🗑️</button>
+                      <button class="btn btn-icon" onclick={() => removeDownload(d.id)} title={$t('common.remove')}>🗑️</button>
                     </div>
                   </td>
                 </tr>

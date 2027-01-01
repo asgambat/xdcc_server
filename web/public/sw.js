@@ -6,7 +6,7 @@
 //             for same-origin assets, never intercept SSE
 // - activate: drop caches from older versions of this file
 
-const CACHE_NAME = 'xdcc_server-v2';
+const CACHE_NAME = 'xdcc_server-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -40,6 +40,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   // Never intercept the SSE stream — it must always reach the network.
   if (req.headers.get('accept') === 'text/event-stream') return;
+  // Never cache API responses — they must always be fresh from the server.
+  if (new URL(req.url).pathname.startsWith('/api/')) return;
   // Only handle same-origin requests (CDN/hotlink assets stay uncached).
   if (new URL(req.url).origin !== self.location.origin) return;
 

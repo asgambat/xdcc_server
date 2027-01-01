@@ -385,7 +385,7 @@
           {:else}
             <button class="btn btn-sm btn-danger" onclick={() => disconnectServer(srv.id)}>{$t('dash.disconnect')}</button>
           {/if}
-          <button class="btn btn-sm btn-ghost" onclick={() => removeServer(srv.id, srv.address)} title={$t('srv.removeTitle')}>🗑️</button>
+          <button class="btn btn-icon" onclick={() => removeServer(srv.id, srv.address)} title={$t('srv.removeTitle')}>🗑️</button>
         </div>
       </div>
 
@@ -419,19 +419,19 @@
                     <td>
                       <div class="btn-group">
                         {#if ch.auto_join}
-                          <button class="btn btn-sm btn-ghost" onclick={() => toggleAutoJoin(srv.id, ch.name, false)} title={$t('srv.removeFromAutoJoin')}>−</button>
+                          <button class="btn btn-icon" onclick={() => toggleAutoJoin(srv.id, ch.name, false)} title={$t('srv.removeFromAutoJoin')}>−</button>
                         {:else}
-                          <button class="btn btn-sm btn-ghost" onclick={() => toggleAutoJoin(srv.id, ch.name, true)} title={$t('srv.addToAutoJoin')}>+</button>
+                          <button class="btn btn-icon" onclick={() => toggleAutoJoin(srv.id, ch.name, true)} title={$t('srv.addToAutoJoin')}>+</button>
                         {/if}
                         <!-- svelte-ignore a11y_aria_attributes -->
                         <button
-                          class="btn btn-sm btn-ghost"
+                          class="btn btn-icon"
                           onclick={() => openMessageModal(srv.id, ch.name)}
                           disabled={messagesEnabled ? (channelJoinedReason(ch.joined, ch.name, `Send a message to ${ch.name}`)?.disabled ?? false) : true}
                           title={messagesEnabled ? (channelJoinedReason(ch.joined, ch.name, `Send a message to ${ch.name}`)?.title ?? 'Send a message') : 'Message sending is disabled in server configuration'}
                           aria-label={messagesEnabled ? (channelJoinedReason(ch.joined, ch.name, `Send a message to ${ch.name}`)?.ariaLabel ?? `Send a message to ${ch.name}`) : `Send a message to ${ch.name} (disabled: message sending disabled in config)`}
                         >✏️</button>
-                        <button class="btn btn-sm btn-ghost" onclick={() => leaveChannel(srv.id, ch.name)} title={$t('srv.leave')}>✕</button>
+                        <button class="btn btn-icon" onclick={() => leaveChannel(srv.id, ch.name)} title={$t('srv.leave')}>✕</button>
                       </div>
                     </td>
                   </tr>

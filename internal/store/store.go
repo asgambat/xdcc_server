@@ -52,6 +52,7 @@ type DownloadStore interface {
 	RetryDownload(ctx context.Context, id int64) error
 	GetDownloadHistory(ctx context.Context, page, pageSize int, filter HistoryFilter) ([]DownloadRecord, int, error)
 	GetTotalDownloadedBytes(ctx context.Context) (int64, error)
+	CountCompletedSince(ctx context.Context, since time.Time) (int, error)
 	RecoverDownloadsOnStartup(ctx context.Context) ([]DownloadRecord, error)
 	RequeueDownload(ctx context.Context, id int64) error
 	SetDownloadPriority(ctx context.Context, id int64, priority int) error

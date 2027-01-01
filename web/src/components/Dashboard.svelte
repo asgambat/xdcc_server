@@ -149,12 +149,13 @@
   let connectedCount = $derived($servers.filter(s => s.status === 'connected').length);
   let serverTotal = $derived($servers.length);
 
-  // Completed card: rotates through day / week / month / year on click
+  // Completed card: rotates through day / week / month on click.
+  // Counts come from the server (GET /api/stats) so they are not limited
+  // to the small recent-history slice returned by GET /api/downloads.
   const PERIODS = [
-    { key: 'day',   labelKey: 'dash.completedToday',   ms: 86400000 },
-    { key: 'week',  labelKey: 'dash.completedWeek',  ms: 7 * 86400000 },
-    { key: 'month', labelKey: 'dash.completedMonth', ms: 30 * 86400000 },
-    { key: 'year',  labelKey: 'dash.completedYear',  ms: 365 * 86400000 },
+    { key: 'day',   labelKey: 'dash.completedToday', statKey: 'completed_today' },
+    { key: 'week',  labelKey: 'dash.completedWeek',  statKey: 'completed_week' },
+    { key: 'month', labelKey: 'dash.completedMonth', statKey: 'completed_month' },
   ];
   let completedPeriodIdx = $state(0);
 
@@ -162,13 +163,7 @@
     completedPeriodIdx = (completedPeriodIdx + 1) % PERIODS.length;
   }
 
-  let completedCount = $derived.by(() => {
-    const cutoff = Date.now() - PERIODS[completedPeriodIdx].ms;
-    return $downloads.filter(d =>
-      d.status === 'completed' && d.completed_at &&
-      new Date(d.completed_at).getTime() > cutoff
-    ).length;
-  });
+  let completedCount = $derived(Number(s[PERIODS[completedPeriodIdx].statKey] || 0));
 
   // -----------------------------------------------------------------------
   // Pulse animation helpers: trigger a brief scale pulse when values change

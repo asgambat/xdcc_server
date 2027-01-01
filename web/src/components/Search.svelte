@@ -319,6 +319,13 @@
     try { localStorage.setItem(SEARCH_COL_WIDTHS_KEY, JSON.stringify(w)); } catch {}
   });
 
+  // Minimum table width = sum of visible column widths, so narrow screens scroll
+  // horizontally instead of squeezing columns and overlapping header text.
+  let searchTableMinWidth = $derived(
+    SEARCH_COL_ORDER.reduce((sum, col) =>
+      searchColumnVis[col] ? sum + (Number(searchColumnWidths[col]) || 0) : sum, 0)
+  );
+
   loadSearchColumnVis();
   loadSearchColumnWidths();
 
@@ -797,7 +804,7 @@
 
       {#if sortedPacks.length > 0}
       <div class="table-container">
-        <table style="table-layout:fixed;width:100%" bind:this={searchTable}>
+        <table style="table-layout:fixed;width:100%;min-width:{searchTableMinWidth}px" bind:this={searchTable}>
           <thead>
             <tr>
               {#if searchColumnVis.file}<th class="sortable" role="button" tabindex="0" onclick={() => toggleSort('filename')} onkeydown={(e) => { if (e.key === 'Enter') toggleSort('filename'); }} style="cursor:pointer;user-select:none;width:{searchColumnWidths.file}px;position:relative">{$t('common.file')} <span class="sort-icon">{sortIcon('filename')}</span>

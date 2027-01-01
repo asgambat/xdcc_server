@@ -385,6 +385,11 @@ func (a *API) handleStats(w http.ResponseWriter, r *http.Request) {
 
 	_, totalHistory, _ := a.Store.GetDownloadHistory(r.Context(), 1, 1, store.HistoryFilter{})
 
+	now := time.Now()
+	completedToday, _ := a.Store.CountCompletedSince(r.Context(), now.Add(-24*time.Hour))
+	completedWeek, _ := a.Store.CountCompletedSince(r.Context(), now.Add(-7*24*time.Hour))
+	completedMonth, _ := a.Store.CountCompletedSince(r.Context(), now.Add(-30*24*time.Hour))
+
 	servers, _ := a.Store.ListServers(r.Context())
 	serverCount := len(servers)
 
@@ -412,6 +417,9 @@ func (a *API) handleStats(w http.ResponseWriter, r *http.Request) {
 		"active_downloads":       activeCount,
 		"queued_downloads":       queueCount,
 		"total_completed":        totalHistory,
+		"completed_today":        completedToday,
+		"completed_week":         completedWeek,
+		"completed_month":        completedMonth,
 		"connected_servers":      serverCount,
 		"total_downloaded_bytes": totalDownloadedBytes,
 		"average_speed_bps":      averageSpeedBPS,

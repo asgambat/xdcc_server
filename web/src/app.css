@@ -128,6 +128,20 @@ a:hover { text-decoration: underline; }
 .btn-lg { padding: 0.65rem 1.25rem; font-size: 0.95rem; }
 .btn-ghost { background: transparent; border-color: transparent; }
 .btn-ghost:hover { background: var(--bg-hover); border-color: var(--border-color); }
+/* Icon-only action button: no border/background so table action columns stay compact. */
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem;
+  min-width: 26px;
+  height: 26px;
+  font-size: 0.9rem;
+  line-height: 1;
+  background: transparent;
+  border-color: transparent;
+}
+.btn-icon:hover { background: var(--bg-hover); border-color: transparent; }
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;

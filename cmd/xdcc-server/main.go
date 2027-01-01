@@ -122,6 +122,23 @@ func runServer(configPath, dbPath string, pprof bool) error {
 		srvLogger.Warnf("resetting server statuses on startup: %v", err)
 	}
 
+	// ── Periodic cleanup (old downloads, expired search cache, VACUUM) ──
+	retentionDays, err := cfg.ParseDownloadsRetention()
+	if err != nil {
+		return fmt.Errorf("parsing downloads retention: %w", err)
+	}
+	cleanupInterval, err := cfg.ParseCleanupInterval()
+	if err != nil {
+		return fmt.Errorf("parsing cleanup interval: %w", err)
+	}
+	cleanupCtx, cleanupCancel := context.WithCancel(context.Background())
+	defer cleanupCancel()
+	cleanupStop, cleanupDone, err := st.RunCleanup(cleanupCtx, retentionDays, cleanupInterval)
+	if err != nil {
+		return fmt.Errorf("starting cleanup: %w", err)
+	}
+	srvLogger.Infof("cleanup: started (retention %d days, interval %v)", retentionDays, cleanupInterval)
+
 	// ── SSE hub ──────────────────────────────────────────────────────────
 	sseHub := sse.NewHub(100)
 
@@ -326,6 +343,11 @@ func runServer(configPath, dbPath string, pprof bool) error {
 	if notifMgr != nil {
 		notifWg.Wait()
 	}
+
+	// 9. Stop periodic cleanup goroutine
+	cleanupCancel()
+	close(cleanupStop)
+	<-cleanupDone
 
 	srvLogger.Infof("xdcc-server stopped cleanly")
 	return nil

@@ -367,7 +367,7 @@
             <td class="truncate" style="max-width:200px" title={r.filename || $t('common.unknown')}>{r.filename || $t('common.unknown')}</td>
             <td class="text-sm">{r.bot || '—'}</td>
             <td class="text-sm">{r.size ? (r.size / 1024 / 1024).toFixed(1) + ' MB' : '—'}</td>
-            <td><button class="btn btn-sm btn-primary" onclick={() => downloadResult(r)} title={$t('common.download')}>⬇️</button></td>
+            <td><button class="btn btn-icon" onclick={() => downloadResult(r)} title={$t('common.download')}>⬇️</button></td>
           </tr>
         {/each}
       </tbody>
@@ -416,17 +416,6 @@
         <label class="form-label" for="wl-form-max">{$t('common.maxSize')}</label>
         <input id="wl-form-max" class="form-input" bind:value={form.max_size} placeholder={$t('common.optional')} />
       </div>
-    </div>
-    <div class="flex gap-2 mb-1" style="align-items:center">
-      <label class="form-label" style="margin:0;display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-        <input type="checkbox" bind:checked={form.notify_enabled} /> {$t('preset.notify')}
-      </label>
-      <label class="form-label" style="margin:0;display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-        <input type="checkbox" bind:checked={form.auto_enqueue} /> {$t('preset.autoEnqueue')}
-      </label>
-      <label class="form-label" style="margin:0;display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-        <input type="checkbox" bind:checked={form.enabled} /> {$t('common.enabled')}
-      </label>
     </div>
     <div class="btn-group">
       <button class="btn btn-primary" onclick={save}>{editingId ? $t('common.update') : $t('common.create')}</button>
@@ -499,12 +488,12 @@
                 {#if mainColumnVis.new}<td class="text-sm" role="button" tabindex="0" onclick={() => (w.last_results?.length || 0) > 0 && openResultsModal(w)} onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && (w.last_results?.length || 0) > 0) { e.preventDefault(); openResultsModal(w); } }} style="cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px" title={$t('wl.clickToView')}>{w.last_results?.length || 0}</td>{/if}
                 {#if mainColumnVis.actions}<td>
                   <div class="btn-group">
-                    <button class="btn btn-sm btn-primary" onclick={() => runWatchlist(w.id)} title={$t('wl.runNow')}>▶️</button>
+                    <button class="btn btn-icon" onclick={() => runWatchlist(w.id)} title={$t('wl.runNow')}>▶</button>
                     {#if (w.last_results?.length || 0) > 0}
-                      <button class="btn btn-sm btn-ghost" onclick={() => openResultsModal(w)} title={$t('wl.results')}>📋</button>
+                      <button class="btn btn-icon" onclick={() => openResultsModal(w)} title={$t('wl.results')}>📋</button>
                     {/if}
-                    <button class="btn btn-sm btn-ghost" onclick={() => startEdit(w)}>✏️</button>
-                    <button class="btn btn-sm btn-ghost" onclick={() => deleteTarget = w}>🗑️</button>
+                    <button class="btn btn-icon" onclick={() => startEdit(w)}>✏️</button>
+                    <button class="btn btn-icon" onclick={() => deleteTarget = w}>🗑️</button>
                   </div>
                 </td>{/if}
               </tr>

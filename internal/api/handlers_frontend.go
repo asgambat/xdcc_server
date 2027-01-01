@@ -37,7 +37,13 @@ func (a *API) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		if data, err := fs.ReadFile(frontendFS, cleanPath); err == nil {
 			ct := mimeTypeByExtension(path.Ext(cleanPath))
 			w.Header().Set("Content-Type", ct)
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			// sw.js and index.html must revalidate on every load so browser
+			// updates (new service worker / asset hashes) are picked up.
+			if cleanPath == "sw.js" || cleanPath == "index.html" {
+				w.Header().Set("Cache-Control", "no-cache")
+			} else {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(data)
 			return
@@ -45,6 +51,7 @@ func (a *API) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		// SPA fallback
 		if indexData, err := fs.ReadFile(frontendFS, "index.html"); err == nil {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(indexData)
 			return

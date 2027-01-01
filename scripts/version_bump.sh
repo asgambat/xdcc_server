@@ -32,7 +32,7 @@ grep -q '^  version: "'"$NEW"'"' "$OPENAPI_FILE" || {
 
 echo "Bumped $OLD -> $NEW"
 
-git add .version "$OPENAPI_FILE"
+git add -A
 if git commit -m "chore: bump to $NEW"; then
   git tag -f "v$NEW"
   git push origin HEAD

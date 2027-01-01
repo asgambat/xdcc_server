@@ -179,13 +179,12 @@ func (s *SQLiteStore) Vacuum(ctx context.Context) error {
 // Cleanup — 2.5: Periodic cleanup
 // ---------------------------------------------------------------------------
 
-// CleanupOldDownloads deletes completed/failed downloads older than retentionDays.
+// CleanupOldDownloads deletes downloads older than retentionDays (any status).
 // Returns the number of deleted records.
 func (s *SQLiteStore) CleanupOldDownloads(ctx context.Context, retentionDays int) (int, error) {
 	result, err := s.db.ExecContext(ctx,
 		`DELETE FROM downloads
-		 WHERE status IN ('completed', 'failed', 'skipped_existing')
-		   AND completed_at IS NOT NULL
+		 WHERE completed_at IS NOT NULL
 		   AND completed_at < datetime('now', ?)`,
 		fmt.Sprintf("-%d days", retentionDays),
 	)

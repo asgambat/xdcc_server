@@ -75,6 +75,9 @@ func (m *mockDownloadStore) GetDownloadHistory(ctx context.Context, _, _ int, _ 
 func (m *mockDownloadStore) GetTotalDownloadedBytes(ctx context.Context) (int64, error) {
 	return 0, nil
 }
+func (m *mockDownloadStore) CountCompletedSince(ctx context.Context, since time.Time) (int, error) {
+	return 0, nil
+}
 func (m *mockDownloadStore) RecoverDownloadsOnStartup(ctx context.Context) ([]store.DownloadRecord, error) {
 	return nil, nil
 }
@@ -439,6 +442,9 @@ func (m *trackedWatchlistStore) GetDownloadHistory(ctx context.Context, _, _ int
 	return nil, 0, nil
 }
 func (m *trackedWatchlistStore) GetTotalDownloadedBytes(ctx context.Context) (int64, error) {
+	return 0, nil
+}
+func (m *trackedWatchlistStore) CountCompletedSince(ctx context.Context, since time.Time) (int, error) {
 	return 0, nil
 }
 func (m *trackedWatchlistStore) RecoverDownloadsOnStartup(ctx context.Context) ([]store.DownloadRecord, error) {

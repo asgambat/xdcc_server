@@ -230,6 +230,9 @@ func (m *mockStore) GetDownloadHistory(ctx context.Context, limit int, offset in
 }
 
 func (m *mockStore) GetTotalDownloadedBytes(ctx context.Context) (int64, error) { return 0, nil }
+func (m *mockStore) CountCompletedSince(ctx context.Context, since time.Time) (int, error) {
+	return 0, nil
+}
 func (m *mockStore) RecoverDownloadsOnStartup(ctx context.Context) ([]store.DownloadRecord, error) {
 	return nil, nil
 }

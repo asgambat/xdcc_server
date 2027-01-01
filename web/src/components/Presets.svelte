@@ -146,17 +146,6 @@
       <input id="wl-modal-max" class="form-input" bind:value={wlForm.max_size} placeholder={$t('common.optional')} />
     </div>
   </div>
-  <div class="flex gap-2 mb-1" style="align-items:center">
-    <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-      <input type="checkbox" bind:checked={wlForm.notify_enabled} /> {$t('preset.notify')}
-    </label>
-    <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-      <input type="checkbox" bind:checked={wlForm.auto_enqueue} /> {$t('preset.autoEnqueue')}
-    </label>
-    <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer">
-      <input type="checkbox" bind:checked={wlForm.enabled} /> {$t('common.enabled')}
-    </label>
-  </div>
   <div class="modal-actions">
     <button class="btn btn-ghost" onclick={() => showWlModal = false}>{$t('common.cancel')}</button>
     <button class="btn btn-primary" onclick={createWatchlistFromModal}>{$t('preset.createWatchlist')}</button>
@@ -213,9 +202,9 @@
               <td>
                 <div class="btn-group">
                   <button class="btn btn-sm btn-primary" onclick={() => applyPreset(p)}>{$t('preset.wlSearch')}</button>
-                  <button class="btn btn-sm btn-ghost" onclick={() => startEdit(p)}>✏️</button>
-                  <button class="btn btn-sm btn-ghost" onclick={() => openWlModal(p)} title={$t('preset.wlFromPreset')}>👁️</button>
-                  <button class="btn btn-sm btn-ghost" onclick={() => remove(p.id)}>🗑️</button>
+                  <button class="btn btn-icon" onclick={() => startEdit(p)}>✏️</button>
+                  <button class="btn btn-icon" onclick={() => openWlModal(p)} title={$t('preset.wlFromPreset')}>👁️</button>
+                  <button class="btn btn-icon" onclick={() => remove(p.id)} title={$t('common.remove')}>🗑️</button>
                 </div>
               </td>
             </tr>
