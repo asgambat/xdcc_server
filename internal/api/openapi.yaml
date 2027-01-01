@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: xdcc-server API
-  version: "0.9.18"  # keep in sync with .version (source of truth for -X main.Version)
+  version: "0.9.19"  # keep in sync with .version (source of truth for -X main.Version)
   description: >
     REST API for the xdcc-server XDCC download manager (daemon with IRC
     connections, download queue, multi-provider search, watchlists and web UI).
